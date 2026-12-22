@@ -90,7 +90,9 @@ else
 fi
 
 # The Operator server's protocol with stub models (server/test_protocol.py; uv fetches websockets and numpy).
-if command -v uv >/dev/null; then
+if [[ ${OPERATOR_SKIP_SERVER_CHECKS:-} == 1 ]]; then
+  echo "Operator server protocol checks: skipped (OPERATOR_SKIP_SERVER_CHECKS=1)"
+elif command -v uv >/dev/null; then
   for suite in test_protocol.py test_environment.py test_usage.py test_transcripts.py test_security.py; do
     uv run -q --no-project --with websockets==17.1 --with numpy --with aiohttp==3.14.3 python3 -B "../server/engine/$suite"
   done
