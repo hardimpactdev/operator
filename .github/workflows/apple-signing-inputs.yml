@@ -1031,11 +1031,38 @@ jobs:
           )
           FORBIDDEN_NATIVE_SUFFIXES = (".dylib", ".so", ".node", ".exe", ".dll")
 
-          def is_arm64_mh_execute(data: bytes) -> bool:
-              if len(data) < 16:
+          def is_arm64_ios_mh_execute(data: bytes) -> bool:
+              if len(data) < 32:
                   return False
-              magic, cputype, _cpusubtype, filetype = struct.unpack_from("<IIII", data, 0)
-              return magic == 0xFEEDFACF and cputype == 0x0100000C and filetype == 2
+              magic, cputype, _cpusubtype, filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from("<IIIIIIII", data, 0)
+              if magic != 0xFEEDFACF or cputype != 0x0100000C or filetype != 2:
+                  return False
+              end_cmds = 32 + sizeofcmds
+              if ncmds == 0 or sizeofcmds < 8 or len(data) < end_cmds:
+                  return False
+              pos = 32
+              found_ios_platform = False
+              for _ in range(ncmds):
+                  if pos + 8 > end_cmds:
+                      return False
+                  cmd, cmdsize = struct.unpack_from("<II", data, pos)
+                  if cmdsize < 8 or (cmdsize % 4) != 0 or pos + cmdsize > end_cmds:
+                      return False
+                  if cmd == 0x32:  # LC_BUILD_VERSION
+                      if cmdsize < 24:
+                          return False
+                      platform = struct.unpack_from("<I", data, pos + 8)[0]
+                      if platform != 2:  # PLATFORM_IOS
+                          return False
+                      found_ios_platform = True
+                  elif cmd == 0x25:  # LC_VERSION_MIN_IPHONEOS
+                      if cmdsize < 16:
+                          return False
+                      found_ios_platform = True
+                  elif cmd in (0x24, 0x2F, 0x30):  # LC_VERSION_MIN_MACOSX / TVOS / WATCHOS
+                      return False
+                  pos += cmdsize
+              return pos == end_cmds and found_ios_platform
 
           def is_macho_header(data: bytes) -> bool:
               if len(data) < 4:
@@ -1110,8 +1137,8 @@ jobs:
                   files_seen.add(name)
                   data = zf.read(zi)
                   if name in ALLOWED_EXECUTABLES:
-                      if not is_arm64_mh_execute(data):
-                          raise SystemExit(f"{zip_name}: {name} is not a thin arm64 MH_EXECUTE Mach-O binary")
+                      if not is_arm64_ios_mh_execute(data):
+                          raise SystemExit(f"{zip_name}: {name} is not a thin arm64 iOS MH_EXECUTE Mach-O binary")
                       if perm != 0o755:
                           raise SystemExit(f"{zip_name}: {name} must have mode 0755, got {oct(perm)}")
                   else:
@@ -1131,12 +1158,16 @@ jobs:
                   raise SystemExit(f"{zip_name}: missing required files: {sorted(missing)}")
 
               info = plistlib.loads(zf.read("Operator.app/Info.plist"))
+              host_bundle_version = info.get("CFBundleVersion")
               if (
                   info.get("CFBundleIdentifier") != "com.nckrtl.operator.ios"
                   or info.get("CFBundleExecutable") != "Operator"
                   or info.get("CFBundleDisplayName") != "Operator"
                   or info.get("CFBundlePackageType") != "APPL"
                   or info.get("CFBundleShortVersionString") != version
+                  or not isinstance(host_bundle_version, str)
+                  or not re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", host_bundle_version)
+                  or info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]
                   or info.get("DTPlatformName") != "iphoneos"
                   or info.get("OperatorCommit") != sha
                   or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(info.get("OperatorBuildDate", "")))
@@ -1148,6 +1179,8 @@ jobs:
                   kb_info.get("CFBundleIdentifier") != "com.nckrtl.operator.ios.keyboard"
                   or kb_info.get("CFBundleExecutable") != "OperatorKeyboard"
                   or kb_info.get("CFBundlePackageType") != "XPC!"
+                  or kb_info.get("CFBundleShortVersionString") != version
+                  or kb_info.get("CFBundleVersion") != host_bundle_version
                   or (kb_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier") != "com.apple.keyboard-service"
               ):
                   raise SystemExit(f"{zip_name}: OperatorKeyboard.appex Info.plist metadata mismatch")
@@ -1157,6 +1190,8 @@ jobs:
                   rec_info.get("CFBundleIdentifier") != "com.nckrtl.operator.ios.recording"
                   or rec_info.get("CFBundleExecutable") != "OperatorRecording"
                   or rec_info.get("CFBundlePackageType") != "XPC!"
+                  or rec_info.get("CFBundleShortVersionString") != version
+                  or rec_info.get("CFBundleVersion") != host_bundle_version
                   or (rec_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension"
               ):
                   raise SystemExit(f"{zip_name}: OperatorRecording.appex Info.plist metadata mismatch")

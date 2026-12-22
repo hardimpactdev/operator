@@ -284,11 +284,38 @@ def fail(msg):
     sys.stderr.write(f"bundle-unsigned-ios: {msg}\n")
     sys.exit(1)
 
-def is_arm64_mh_execute(hdr):
-    if len(hdr) < 16:
+def is_arm64_ios_mh_execute(data):
+    if len(data) < 32:
         return False
-    magic, cputype, _cpusubtype, filetype = struct.unpack_from("<IIII", hdr, 0)
-    return magic == 0xFEEDFACF and cputype == 0x0100000C and filetype == 2
+    magic, cputype, _cpusubtype, filetype, ncmds, sizeofcmds, _flags, _reserved = struct.unpack_from("<IIIIIIII", data, 0)
+    if magic != 0xFEEDFACF or cputype != 0x0100000C or filetype != 2:
+        return False
+    end_cmds = 32 + sizeofcmds
+    if ncmds == 0 or sizeofcmds < 8 or len(data) < end_cmds:
+        return False
+    pos = 32
+    found_ios_platform = False
+    for _ in range(ncmds):
+        if pos + 8 > end_cmds:
+            return False
+        cmd, cmdsize = struct.unpack_from("<II", data, pos)
+        if cmdsize < 8 or (cmdsize % 4) != 0 or pos + cmdsize > end_cmds:
+            return False
+        if cmd == 0x32:  # LC_BUILD_VERSION
+            if cmdsize < 24:
+                return False
+            platform = struct.unpack_from("<I", data, pos + 8)[0]
+            if platform != 2:  # PLATFORM_IOS
+                return False
+            found_ios_platform = True
+        elif cmd == 0x25:  # LC_VERSION_MIN_IPHONEOS
+            if cmdsize < 16:
+                return False
+            found_ios_platform = True
+        elif cmd in (0x24, 0x2F, 0x30):  # LC_VERSION_MIN_MACOSX / TVOS / WATCHOS
+            return False
+        pos += cmdsize
+    return pos == end_cmds and found_ios_platform
 
 def is_macho_header(hdr):
     if len(hdr) < 4:
@@ -352,13 +379,15 @@ def walk(dir_bytes, rel_prefix):
             walk(full_bytes, rel)
         elif stat.S_ISREG(st.st_mode):
             files_seen.add(rel)
-            with open(full_bytes, "rb") as f:
-                hdr = f.read(4096)
             if rel in ALLOWED_EXECUTABLES:
-                if not is_arm64_mh_execute(hdr):
-                    fail(f"{rel} is not a thin arm64 MH_EXECUTE Mach-O binary")
+                with open(full_bytes, "rb") as f:
+                    exe_data = f.read()
+                if not is_arm64_ios_mh_execute(exe_data):
+                    fail(f"{rel} is not a thin arm64 iOS MH_EXECUTE Mach-O binary")
                 exec_files.append(full_bytes)
             else:
+                with open(full_bytes, "rb") as f:
+                    hdr = f.read(4096)
                 if is_macho_header(hdr):
                     fail(f"unexpected Mach-O binary outside signing policy: {rel}")
                 if hdr[:4] == b"\x7fELF":
@@ -388,6 +417,7 @@ app_expect = {
     "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": want_version,
     "CFBundleVersion": want_build,
+    "CFBundleSupportedPlatforms": ["iPhoneOS"],
     "DTPlatformName": "iphoneos",
     "OperatorCommit": want_commit,
     "OperatorBuildDate": want_date,
@@ -404,6 +434,8 @@ if (
     kb_info.get("CFBundleIdentifier") != want_kb_id
     or kb_info.get("CFBundleExecutable") != "OperatorKeyboard"
     or kb_info.get("CFBundlePackageType") != "XPC!"
+    or kb_info.get("CFBundleShortVersionString") != want_version
+    or kb_info.get("CFBundleVersion") != want_build
     or (kb_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier") != "com.apple.keyboard-service"
 ):
     fail(f"OperatorKeyboard.appex Info.plist metadata mismatch: {kb_info}")
@@ -414,6 +446,8 @@ if (
     rec_info.get("CFBundleIdentifier") != want_rec_id
     or rec_info.get("CFBundleExecutable") != "OperatorRecording"
     or rec_info.get("CFBundlePackageType") != "XPC!"
+    or rec_info.get("CFBundleShortVersionString") != want_version
+    or rec_info.get("CFBundleVersion") != want_build
     or (rec_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension"
 ):
     fail(f"OperatorRecording.appex Info.plist metadata mismatch: {rec_info}")
