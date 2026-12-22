@@ -992,7 +992,7 @@ test("every recording asks the worker to route it; results keep the route; the l
     .toBe("Cohere Transcribe · German · previous dictation's language (Whisper Turbo heard no language)");
   // Runs from the former Automatic model.
   expect(routeLine({...run, route:{mode:"automatic", model:"cohere-transcribe", language:"en", source:"stop"}})).toBe("Automatic (old): Cohere Transcribe, English");
-  expect(modelSize("cohere-transcribe")).toBe("2.4 GB");
+  expect(modelSize("cohere-transcribe")).toBe("2.6 GB");
 });
 test("the Dictionary term fix is always on for dictation, never for commands", async () => {
   await loaded();
