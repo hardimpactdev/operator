@@ -1,0 +1,199 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mac-tests:
+    name: "Mac: build and tests"
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      OPERATOR_DESIGNKIT_PATH: ${{ github.workspace }}/design-kit
+    defaults:
+      run:
+        working-directory: operator/mac
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: operator
+          persist-credentials: false
+
+      - name: Check out DesignKit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hardimpactdev/design-kit
+          path: design-kit
+          persist-credentials: false
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Check the Metal compiler for DesignKit
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run macOS tests
+        run: bash scripts/test-ci.sh
+
+  ios-tests:
+    name: "iOS: build and tests"
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      OPERATOR_DESIGNKIT_PATH: ${{ github.workspace }}/design-kit
+    defaults:
+      run:
+        working-directory: operator/ios
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: operator
+          persist-credentials: false
+
+      - name: Check out DesignKit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hardimpactdev/design-kit
+          path: design-kit
+          persist-credentials: false
+
+      - name: Install tools
+        run: brew install xcodegen ripgrep
+
+      - name: Check the Metal compiler for DesignKit
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Run iOS tests
+        run: bash scripts/test-ci.sh
+
+  server-checks:
+    name: "Server: web checks"
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: server/web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.5"
+          extensions: pdo_sqlite, sqlite3, sockets, zip
+          coverage: none
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      # The build generates the Wayfinder actions and routes imported by TypeScript.
+      - name: Build assets
+        run: bun run build
+
+      - name: Run server checks
+        run: PATH="$PWD/node_modules/.bin:$PATH" composer check
+
+  checks-verdict:
+    name: Checks verdict
+    if: always()
+    needs: [mac-tests, ios-tests, server-checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      run_attempt: ${{ steps.verify_checks.outputs.run_attempt }}
+    steps:
+      - name: Verify all checks succeeded
+        id: verify_checks
+        env:
+          MAC_RESULT: ${{ needs.mac-tests.result }}
+          IOS_RESULT: ${{ needs.ios-tests.result }}
+          SERVER_RESULT: ${{ needs.server-checks.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$MAC_RESULT" != "success" || "$IOS_RESULT" != "success" || "$SERVER_RESULT" != "success" ]]; then
+            echo "::error::Checks failed (mac-tests=$MAC_RESULT, ios-tests=$IOS_RESULT, server-checks=$SERVER_RESULT)"
+            exit 1
+          fi
+          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  apple-signing-inputs:
+    name: Apple signing inputs
+    needs: [checks-verdict]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && github.repository == 'hardimpactdev/operator'
+      && needs.checks-verdict.result == 'success'
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      actions: read
+    uses: ./.github/workflows/apple-signing-inputs.yml
+
+  required-checks:
+    name: Required checks
+    if: always()
+    needs: [checks-verdict, apple-signing-inputs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify required checks and signing inputs
+        env:
+          VERDICT_RESULT: ${{ needs.checks-verdict.result }}
+          VERDICT_ATTEMPT: ${{ needs.checks-verdict.outputs.run_attempt }}
+          APPLE_SIGNING_RESULT: ${{ needs.apple-signing-inputs.result }}
+          MACOS_ATTEMPT: ${{ needs.apple-signing-inputs.outputs.macos_attempt }}
+          IOS_ATTEMPT: ${{ needs.apple-signing-inputs.outputs.ios_attempt }}
+        run: |
+          set -euo pipefail
+          if [[ "$VERDICT_RESULT" != "success" ]]; then
+            echo "::error::Checks verdict failed (checks-verdict=$VERDICT_RESULT)"
+            exit 1
+          fi
+          if [[ "$VERDICT_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+            echo "::error::Checks verdict ran in attempt '$VERDICT_ATTEMPT', expected '$GITHUB_RUN_ATTEMPT'"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" && "$GITHUB_REPOSITORY" == "hardimpactdev/operator" ]]; then
+            if [[ "$APPLE_SIGNING_RESULT" != "success" ]]; then
+              echo "::error::Apple signing inputs must succeed on main pushes (got $APPLE_SIGNING_RESULT)"
+              exit 1
+            fi
+            if [[ "$MACOS_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" || "$IOS_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+              echo "::error::Apple signing inputs ran in attempts (macos='$MACOS_ATTEMPT', ios='$IOS_ATTEMPT'), expected '$GITHUB_RUN_ATTEMPT'"
+              exit 1
+            fi
+          elif [[ "$APPLE_SIGNING_RESULT" != "skipped" ]]; then
+            echo "::error::Apple signing inputs must be skipped outside canonical main pushes (got $APPLE_SIGNING_RESULT)"
+            exit 1
+          fi

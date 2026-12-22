@@ -1,0 +1,18 @@
+diff --git a/Source/MLX/Logging.swift b/Source/MLX/Logging.swift
+index b909f42..44e9650 100644
+--- a/Source/MLX/Logging.swift
++++ b/Source/MLX/Logging.swift
+@@ -250,7 +250,12 @@ extension MLXLogger {
+                 case .warning: .error
+                 case .error: .error
+                 }
+-            if logger.isEnabled(type: level) {
++            if #available(macOS 26.4, iOS 26.4, tvOS 26.4, visionOS 26.4, *) {
++                if logger.isEnabled(type: level) {
++                    let message = message()
++                    logger.log(level: level, "\(message, privacy: .public)")
++                }
++            } else {
+                 let message = message()
+                 logger.log(level: level, "\(message, privacy: .public)")
+             }

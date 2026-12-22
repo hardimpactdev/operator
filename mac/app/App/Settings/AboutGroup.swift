@@ -15,7 +15,25 @@ struct AboutGroup: View {
     var body: some View {
         let c = model.coordinator
         KitGroup("About") {
-            KitRow("Operator", detail: BuildInfo.current.line) { EmptyView() }
+            KitRow("Operator", detail: BuildInfo.current.line) {
+                if let update = model.updater.availableUpdate {
+                    HStack(spacing: Kit.Space.s) {
+                        if model.isDictationActive {
+                            Text("Finish dictation to restart")
+                                .font(.kitDetail)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button(model.updater.restarting ? "Restarting…" : "Update ready — Restart") {
+                            model.restartForUpdate()
+                        }
+                        .buttonStyle(.kit)
+                        .disabled(model.updater.restarting || model.isDictationActive)
+                        .help(update.helpText)
+                    }
+                } else {
+                    EmptyView()
+                }
+            }
             KitRow("Source code", detail: AboutTexts.sourceDetail) {
                 HStack(spacing: Kit.Space.s) {
                     Button("Open") { open(.source) }.buttonStyle(.kit)

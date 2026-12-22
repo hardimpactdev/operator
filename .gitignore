@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .venv/
 ios/build/
+ios/dist/
 ios/Operator.xcodeproj/xcuserdata/
 ios/Operator.xcodeproj/project.xcworkspace/xcuserdata/
 

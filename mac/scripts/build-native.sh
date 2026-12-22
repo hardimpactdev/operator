@@ -24,4 +24,6 @@ mkdir -p "$legacy"
 cp native/Models/silero-vad/LICENSE "$legacy/"
 # Some package resources are read-only; Tauri copies them into target/ and cannot overwrite them on the next build.
 chmod -R u+w src-tauri/binaries
-codesign --force --sign - --identifier "$OPERATOR_BUNDLE_ID.native" src-tauri/binaries/operator-native
+if [[ -z ${OPERATOR_SKIP_ADHOC_CODESIGN:-} ]]; then
+  codesign --force --sign - --identifier "$OPERATOR_BUNDLE_ID.native" src-tauri/binaries/operator-native
+fi

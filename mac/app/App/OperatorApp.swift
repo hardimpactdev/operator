@@ -27,7 +27,8 @@ struct OperatorApp: App {
     static let menuBarPanel = MenuBarPanelController(actions: .init(
         openApp: { AppModel.shared.showWindow() },
         openSettings: { AppModel.shared.show(.settings) },
-        quit: { NSApp.terminate(nil) })) { tab, query in
+        quit: { NSApp.terminate(nil) },
+        restartForUpdate: { AppModel.shared.restartForUpdate() })) { tab, query in
             if tab == .commands { CommandFeed(model: AppModel.shared, compact: true, query: query) }
             else { PanelTranscripts(model: AppModel.shared, query: query) }
         }
@@ -114,6 +115,7 @@ struct OperatorApp: App {
         // cooperative activation is refused when the launching app is not frontmost.
         NSApp.activate(ignoringOtherApps: true)
         let model = AppModel.shared
+        model.updater.start()
         model.services?.start()
         let overlay = OverlayController()
         overlay.follow { AppModel.shared.coordinator.overlay }
@@ -121,6 +123,10 @@ struct OperatorApp: App {
         self.overlay = overlay
         menuBarPanel = OperatorApp.menuBarPanel
         menuBarPanel?.followRecording { AppModel.shared.coordinator.overlay.phase == .recording }
+        menuBarPanel?.followUpdateState {
+            let m = AppModel.shared
+            return (m.updater.availableUpdate, m.updater.restarting, m.isDictationActive)
+        }
         #if DEBUG
         QuitCheck.start(panel: menuBarPanel)
         #endif
@@ -151,6 +157,7 @@ struct OperatorApp: App {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        AppModel.shared.updater.stop()
         AppModel.shared.services?.shutdown()
         #if DEBUG
         DemoStorage.cleanUp()

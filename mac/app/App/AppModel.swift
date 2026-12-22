@@ -103,6 +103,10 @@ final class AppModel {
     /// Why the last recorded shortcut was refused, shown under the row.
     var shortcutError: String?
     var settingsError: String?
+    var updateError: String?
+
+    /// Detects silent in-place `.app` swaps on disk and coordinates safe idle relaunch.
+    let updater: UpdateWatcher
 
     /// The Operator platform account: device token, sign-in, Dictionary sync, transcript upload (Server/).
     var server = ServerAccountModel()
@@ -133,6 +137,9 @@ final class AppModel {
         self.coordinator = coordinator
         self.store = store
         self.memoryBytes = memoryBytes
+        self.updater = UpdateWatcher(isRestartAllowed: {
+            !(coordinator.status.isCapturing || coordinator.status == .transcribing)
+        })
         setupOpen = settings.needsSetup(runs: history.runs)
         page = setupOpen ? .setup : .transcriptions
     }
@@ -310,6 +317,21 @@ final class AppModel {
         }
     }
 
+    /// True while dictation is arming, recording, or transcribing (never interrupt for an update).
+    var isDictationActive: Bool {
+        coordinator.status.isCapturing || coordinator.status == .transcribing
+    }
+
+    func restartForUpdate() {
+        guard !isDictationActive else { return }
+        updateError = nil
+        do {
+            _ = try updater.restart()
+        } catch {
+            updateError = "Could not restart Operator to apply the update: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: The status card and notices
 
     /// The card shows only while a model downloads or loads.
@@ -367,6 +389,11 @@ final class AppModel {
         }
         if let error = history.saveError ?? settingsError {
             notices.append(PageNotice(id: "save", text: error, tone: .error))
+        }
+        if let error = updateError {
+            notices.append(PageNotice(id: "update", text: error, tone: .error, actions: [
+                .init(title: "Dismiss") { [weak self] in self?.updateError = nil }
+            ]))
         }
         return notices
     }

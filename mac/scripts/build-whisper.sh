@@ -23,7 +23,12 @@ MLX_SWIFT_COMMIT=2b5e8775270c2047f51f05cb3d87cdeea9a125e3
 # nojit: every kernel from the prebuilt metallib. row-exact: a switch that makes small quantized
 # matrix products compute each row as alone (speculative decoding in LM/Speculative.swift).
 # residency-refresh: upstream #4633 keeps wired allocations resident during idle without GPU work.
-PATCHES=(whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-nojit.patch whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-row-exact.patch whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-residency-refresh.patch)
+PATCHES=(
+  whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-nojit.patch
+  whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-row-exact.patch
+  whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-residency-refresh.patch
+  whisper/patches/mlx-swift-$MLX_SWIFT_VERSION-oslog-availability.patch
+)
 SOURCE=whisper/.deps/mlx-swift
 # The mlx-metal wheel with the same MLX version. macosx_26_0 is the newest build (Metal 4).
 MLX_METAL_WHEEL=mlx_metal-0.32.2-py3-none-macosx_26_0_arm64.whl
@@ -118,5 +123,7 @@ else
   rm -f src-tauri/binaries/cohere-kernels.metallib src-tauri/binaries/gemma-kernels.metallib
   echo "No Metal compiler (it comes with Xcode): built without cohere-kernels.metallib and gemma-kernels.metallib. Cohere Transcribe and Gemma run on MLX."
 fi
-codesign --force --sign - --identifier "$OPERATOR_BUNDLE_ID.whisper" src-tauri/binaries/operator-stt
+if [[ -z ${OPERATOR_SKIP_ADHOC_CODESIGN:-} ]]; then
+  codesign --force --sign - --identifier "$OPERATOR_BUNDLE_ID.whisper" src-tauri/binaries/operator-stt
+fi
 echo "Built src-tauri/binaries/operator-stt with mlx.metallib (MLX $core)"
