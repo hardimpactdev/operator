@@ -45,9 +45,14 @@ struct BuildInfo {
                          date: info["OperatorBuildDate"] as? String ?? "")
     }()
 
+    /// Shortens full 40-character release commit SHAs to 7 characters while preserving `-dirty`.
+    var displayCommit: String {
+        RunningBundle.displayCommit(commit)
+    }
+
     /// "Version 0.1.0 · build 786eca0, 2026-10-13" (About.tsx).
     var line: String {
         guard !version.isEmpty else { return "Version unknown" }
-        return "Version \(version) · build \(commit)\(date.isEmpty ? "" : ", \(date)")"
+        return "Version \(version) · build \(displayCommit)\(date.isEmpty ? "" : ", \(date)")"
     }
 }

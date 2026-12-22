@@ -19,6 +19,7 @@ swiftc native/Sources/OperatorNative/FrontmostPID.swift scripts/test-frontmost-p
 "$task_frontmost_check/check"
 
 bash scripts/test-demo-storage.sh
+bash scripts/test-update-watcher.sh
 
 swift test --package-path app/Core --scratch-path "$spm" "$@"
 

@@ -29,6 +29,9 @@ final class MenuBarPanelModel {
     var showsCommands = false
     var searching = false
     var recording = false
+    var availableUpdate: AvailableUpdate?
+    var restartingForUpdate = false
+    var updateBlockedByDictation = false
     var height = MenuBarPanel.size.height
     var query = ""
 
@@ -45,6 +48,7 @@ final class MenuBarPanelController {
         var openApp: @MainActor () -> Void
         var openSettings: @MainActor () -> Void
         var quit: @MainActor () -> Void
+        var restartForUpdate: (@MainActor () -> Void)? = nil
     }
 
     let model = MenuBarPanelModel()
@@ -53,6 +57,7 @@ final class MenuBarPanelController {
     private weak var nativeWindow: NSWindow?
     private var fixturePanel: MenuBarPanel?
     private var readRecording: (@MainActor () -> Bool)?
+    private var readUpdateState: (@MainActor () -> (AvailableUpdate?, Bool, Bool))?
     #if DEBUG
     var quitForCheck: (@MainActor () -> Void)?
     #endif
@@ -62,7 +67,8 @@ final class MenuBarPanelController {
         let wrapped = Actions(
             openApp: { [weak self] in self?.close(); actions.openApp() },
             openSettings: { [weak self] in self?.close(); actions.openSettings() },
-            quit: actions.quit)
+            quit: actions.quit,
+            restartForUpdate: actions.restartForUpdate)
         #if DEBUG
         quitForCheck = wrapped.quit
         #endif
@@ -112,6 +118,21 @@ final class MenuBarPanelController {
         }
         // The label rebuilds its image on every write, so write only a real change.
         if model.recording != recording { model.recording = recording }
+    }
+
+    func followUpdateState(_ read: @escaping @MainActor () -> (AvailableUpdate?, Bool, Bool)) {
+        readUpdateState = read
+        trackUpdateState()
+    }
+
+    private func trackUpdateState() {
+        guard let readUpdateState else { return }
+        let (update, restarting, blocked) = withObservationTracking { readUpdateState() } onChange: { [weak self] in
+            Task { @MainActor in self?.trackUpdateState() }
+        }
+        if model.availableUpdate != update { model.availableUpdate = update }
+        if model.restartingForUpdate != restarting { model.restartingForUpdate = restarting }
+        if model.updateBlockedByDictation != blocked { model.updateBlockedByDictation = blocked }
     }
 
     private func opened() {
@@ -169,17 +190,35 @@ struct MenuBarPanelView: View {
     let content: @MainActor (MenuBarPanelTab, String) -> AnyView
 
     var body: some View {
-        Group {
-            if layoutSnapshot {
-                // Layout-only reference: CPU view capture omits the native header material.
-                // Keep the same header and rows, without that compositing effect.
-                VStack(spacing: 0) {
-                    header
-                    content(model.showsCommands ? model.tab : .transcriptions, model.query)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }.background(Color.kitContent)
-            } else {
-                scrollingContent
+        VStack(spacing: 0) {
+            Group {
+                if layoutSnapshot {
+                    // Layout-only reference: CPU view capture omits the native header material.
+                    // Keep the same header and rows, without that compositing effect.
+                    VStack(spacing: 0) {
+                        header
+                        content(model.showsCommands ? model.tab : .transcriptions, model.query)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.background(Color.kitContent)
+                } else {
+                    scrollingContent
+                }
+            }
+            if let update = model.availableUpdate, let restart = actions.restartForUpdate {
+                Rectangle().fill(Color.kitSeparator).frame(height: 0.5)
+                KitNotice(
+                    model.updateBlockedByDictation ? "Update ready — finish dictation to restart" : "Update ready",
+                    icon: .download,
+                    tone: .info
+                ) {
+                    Button(model.restartingForUpdate ? "Restarting…" : "Restart", action: restart)
+                        .buttonStyle(.kit)
+                        .disabled(model.restartingForUpdate || model.updateBlockedByDictation)
+                }
+                .help(update.helpText)
+                .padding(.horizontal, Kit.columnMargin)
+                .padding(.vertical, Kit.Space.s)
+                .background(Color.kitContent)
             }
         }
         .frame(width: MenuBarPanel.size.width, height: model.height)
@@ -262,6 +301,11 @@ struct MenuBarPanelView: View {
             KitToolbarGroup {
                 KitToolbarMenu(help: "More") {
                     Button("Open Operator", action: actions.openApp)
+                    if let update = model.availableUpdate, let restart = actions.restartForUpdate {
+                        Button(model.restartingForUpdate ? "Restarting…" : "Update ready — Restart", action: restart)
+                            .disabled(model.restartingForUpdate || model.updateBlockedByDictation)
+                            .help(update.helpText)
+                    }
                     Button("Settings…", action: actions.openSettings).keyboardShortcut(",", modifiers: .command)
                     Divider()
                     Button("Quit Operator", action: actions.quit).keyboardShortcut("q", modifiers: .command)
