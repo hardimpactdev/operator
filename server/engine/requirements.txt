@@ -1,0 +1,24 @@
+# torch 2.11.0 (CUDA 12.8 build) is installed first, from download.pytorch.org (Dockerfile).
+# Cohere Transcribe 2 (cohere_asr_v2) is on transformers main pending the next PyPI release: the
+# commit's archive (the image has no git), 5.28.0.dev0. It needs huggingface-hub 2.x and kernels.
+transformers @ https://github.com/huggingface/transformers/archive/4d3c8dcf9064055d92f5ff36b6b5e25706cb79c0.tar.gz#sha256=c5fb446c8fb6b229412d3adef3ccb0655174d2070a2c050d1d1d7cbdf5157fd6
+accelerate==1.15.0
+tokenizers==0.23.3
+safetensors==0.8.0
+sentencepiece==0.2.2
+protobuf==7.36.2
+librosa==1.0.0
+soundfile==0.14.0
+numpy==2.5.3
+flash-linear-attention==0.5.2
+websockets==17.1
+aiohttp==3.14.3
+huggingface-hub==2.6.0
+# huggingface-hub 2.x and transformers' new dependencies, as resolved and `pip check`ed with the above.
+kernels==0.19.1
+httpx2==2.18.1
+httpcore2==2.18.1
+truststore==0.10.5
+tomlkit==0.15.3
+# 8-bit Dictionary model on cards below 20 GB (settings.py, models.quantize).
+torchao==0.18.0

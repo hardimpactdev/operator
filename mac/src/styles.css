@@ -1,0 +1,114 @@
+@import "./ui.css";
+
+/* Main window: native vibrant sidebar (window effect in Tauri) + opaque content. */
+:root { --sidebar-width: 216px; --sidebar-fallback: #e9e9ec; --selected: rgba(0, 0, 0, 0.11); --card: rgba(255, 255, 255, 0.55); }
+@media (prefers-color-scheme: dark) { :root { --sidebar-fallback: #252527; --selected: rgba(255, 255, 255, 0.14); --card: rgba(255, 255, 255, 0.06); } }
+:root.tauri, :root.tauri body, :root.tauri #root { background: transparent; }
+html, body { overflow: hidden; overscroll-behavior: none; }
+.window { height: 100%; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+
+/* Sidebar */
+.sidebar { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 0 10px 10px; background: var(--sidebar-fallback); user-select: none; -webkit-user-select: none; }
+:root.tauri .sidebar { background: transparent; }
+.titlebar-space { height: 42px; flex-shrink: 0; margin: 0 -10px; }
+.status-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 0.5px var(--separator); }
+/* As tall as the waveform, so the card keeps its height when the progress bar takes the waveform's place. */
+.status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+/* Same 19 bars as the overlay pill, scaled; widths and gaps keep the pill's 1:1 rhythm. */
+.voice-bars { display: flex; align-items: center; gap: 1.5px; height: 22px; flex-shrink: 0; }
+/* Full height is 29.5 x 0.72; voiceMotion.ts sets --s. The vertical radius is divided by --s
+   so the scaled bar keeps round ends of half its width. */
+.voice-bars span { --s: 0.0847; flex: 0 0 1.5px; width: 1.5px; height: 21.24px; border-radius: 0.75px / calc(0.75px / var(--s)); transform: scaleY(var(--s)); background: var(--text); }
+.status-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.status-title { font-weight: 600; font-size: 13px; animation: fade-in 0.2s var(--ease-out); }
+.status-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; line-height: 1.4; color: var(--text-2); }
+.status-live { font-size: 12px; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.status-hint kbd { font-size: 10px; line-height: 16px; }
+.status-card button { width: 100%; }
+
+.nav { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; }
+.nav-group { display: flex; flex-direction: column; gap: 1px; }
+.nav-item { justify-content: flex-start; gap: 8px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--text); font-weight: 400; }
+.nav-item svg { color: var(--text-2); flex-shrink: 0; }
+.nav-item:hover:not([aria-current]) { background: var(--hover); }
+.nav-item[aria-current="page"], .nav-item[aria-current="page"]:hover { background: var(--selected); font-weight: 500; }
+.nav-item[aria-current="page"] svg { color: var(--text); }
+.nav-item .count { margin-left: auto; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.nav-footer { flex-shrink: 0; }
+
+/* Content */
+.content { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); box-shadow: -0.5px 0 0 var(--separator); }
+.content-header { height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; user-select: none; -webkit-user-select: none; }
+.content-header { position: relative; z-index: 1; transition: box-shadow var(--fast) var(--ease-out); }
+.content-header.scrolled { box-shadow: 0 0.5px 0 var(--separator); }
+.content-title { min-width: 0; }
+.content-title h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.2px; }
+.content-title p { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.content-body { flex: 1; min-height: 0; padding: 4px 20px 24px; }
+.content-body > * { max-width: 660px; margin-left: auto; margin-right: auto; }
+
+.search { display: flex; align-items: center; gap: 6px; width: 190px; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); background: var(--fill); color: var(--text-3); transition: width 0.2s var(--ease-out), box-shadow 0.15s var(--ease-out); }
+.search:focus-within { width: 230px; box-shadow: 0 0 0 3px var(--ring); }
+.search input { height: 26px; padding: 0; border: 0; background: transparent; box-shadow: none !important; }
+
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 72px 16px; text-align: center; }
+.empty-state h2 { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+.empty-state p { font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--fill); color: var(--text-2); }
+
+/* Dictionary tokens */
+.tokens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.token { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px; background: var(--fill); font-size: 12px; animation: pop-in 0.18s var(--ease-out); }
+.token-add { flex: 1; min-width: 140px; }
+.token-add input { height: 26px; border: 0; background: transparent; padding: 0 4px; }
+.token-add input:focus-visible { box-shadow: none; }
+.dictionary-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dictionary-filter { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 10px; font-size: 12px; font-weight: 500; }
+.dictionary-filter .chevrons { color: var(--text-2); }
+.dictionary-filter-count, .menu-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.menu.dictionary-menu { right: auto; width: 240px; min-width: 0; max-height: 360px; overflow-y: auto; transform-origin: top left; }
+.dictionary-menu button { justify-content: flex-start; gap: 8px; height: 26px; }
+.dictionary-menu .menu-count { margin-left: auto; font-size: 12px; }
+.dictionary-menu button > span:not(.app-icon):not(.menu-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dictionary-menu button:hover .menu-count, .dictionary-menu button:focus-visible .menu-count { color: inherit; opacity: 0.7; }
+.menu-label { padding: 4px 8px 2px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.token.word { gap: 7px; height: 28px; padding: 0 4px 0 11px; border: 0; box-shadow: none; font-size: 12.5px; font-weight: 400; }
+.token.word.word-everywhere { padding-right: 11px; }
+.token.word:hover:not(:disabled) { background: var(--pressed); }
+.token.word[aria-expanded="true"] { background: var(--pressed); box-shadow: 0 0 0 3px var(--ring); }
+/* App icons on a word: rounded squares that overlap, like a stack of cards. */
+.app-stack { display: inline-flex; align-items: center; }
+.app-stack > * { flex: none; width: 20px; height: 20px; margin-left: -5px; border-radius: 5px; overflow: hidden; background: var(--surface-raised); box-shadow: 0 0 0 1.5px var(--surface); }
+.app-stack .app-icon { color: var(--text-2); }
+.app-stack > :first-child { margin-left: 0; }
+.app-stack .app-icon img { width: 20px; height: 20px; }
+.app-stack-more { display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 650; letter-spacing: -0.2px; color: var(--text); background: color-mix(in srgb, var(--surface-raised), var(--text) 14%) !important; }
+.word-apps { z-index: 20; width: 280px; max-height: min(460px, calc(100vh - 24px)); overflow-y: auto; border-radius: 12px; background: var(--surface-raised); box-shadow: 0 0 0 0.5px var(--border), 0 12px 36px rgba(0, 0, 0, 0.3); animation: menu-in var(--base) var(--ease-out); transform-origin: top left; }
+.word-apps header { padding: 12px 14px 6px; }
+.word-apps header b { font-size: 14px; font-weight: 600; }
+.word-apps header input.word-name { display: block; width: calc(100% + 8px); margin: -2px -4px 0; padding: 2px 4px; height: auto; border: 0; border-radius: var(--radius-sm); background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; color: var(--text); }
+.word-apps header input.word-name:hover, .word-apps header input.word-name:focus { background: var(--fill); }
+.word-apps header p.word-name-error { color: #ff453a; }
+.word-apps header p { margin-top: 2px; font-size: 11px; color: var(--text-2); }
+.word-app { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 13px; font-weight: 400; text-align: left; }
+.word-app > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.word-app:hover { background: var(--hover); }
+.word-app-action { color: var(--text-3); }
+button.word-app-action { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; box-shadow: none; }
+button.word-app-action:hover { background: var(--pressed); color: var(--text); }
+.word-apps-section { padding: 8px 14px 4px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.word-apps-search { display: flex; align-items: center; gap: 6px; margin: 2px 14px 6px; height: 26px; padding: 0 8px; border-radius: var(--radius-sm); background: var(--fill); color: var(--text-3); }
+.word-apps-search input { flex: 1; height: 24px; padding: 0; border: 0; background: transparent; box-shadow: none !important; font-size: 12px; }
+.word-apps footer { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 8px 14px; border-top: 0.5px solid var(--separator); }
+.word-delete { padding: 0; border: 0; background: transparent; box-shadow: none; color: #ff453a; font-size: 12.5px; font-weight: 400; }
+
+/* First-run setup (src/Onboarding.tsx). */
+.onboarding .lead { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: var(--text-2); max-width: 520px; }
+.onboarding .row .progress { width: 96px; }
+.onboarding-actions { justify-content: flex-end; margin-top: 4px; }
+.notices { width: 100%; font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.privacy { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.privacy p, .privacy ul { margin: 0 0 8px; }
+.privacy ul { padding-left: 18px; }
+.privacy li + li { margin-top: 4px; }

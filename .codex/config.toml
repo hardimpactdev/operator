@@ -1,0 +1,4 @@
+# Project-local stdio server; start Codex from the repository root.
+[mcp_servers.laravel-boost]
+command = "php"
+args = ["server/web/artisan", "boost:mcp"]

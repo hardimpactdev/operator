@@ -1,0 +1,12 @@
+{
+  "identifier": "default",
+  "description": "Operator main window: events, and the title bars' drag regions (drag, double-click to zoom)",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

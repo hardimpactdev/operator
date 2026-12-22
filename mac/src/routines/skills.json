@@ -1,0 +1,9 @@
+{
+  "version": "registered-controls-v1",
+  "apps": {
+    "com.apple.clock": {"select_tab": ["World Clock", "Alarms", "Stopwatch", "Timers"]},
+    "com.apple.Dictionary": {"select_tab": ["All", "English", "English Thesaurus", "Dutch", "Dutch - English", "Wikipedia"]},
+    "com.apple.ActivityMonitor": {"select_tab": ["CPU", "Memory", "Energy", "Disk", "Network"]},
+    "com.apple.calculator": {"sidebar": ["visible", "hidden"]}
+  }
+}

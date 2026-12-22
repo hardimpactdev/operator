@@ -1,0 +1,64 @@
+diff --git a/Source/Cmlx/include/mlx/c/metal.h b/Source/Cmlx/include/mlx/c/metal.h
+index f65d15b..0b912c2 100644
+--- a/Source/Cmlx/include/mlx/c/metal.h
++++ b/Source/Cmlx/include/mlx/c/metal.h
+@@ -33,6 +33,8 @@ int mlx_metal_is_available(bool* res);
+ int mlx_metal_set_metallib_path(const char* path);
+ int mlx_metal_start_capture(const char* path);
+ int mlx_metal_stop_capture(void);
++/** Operator: see mlx/backend/metal/quantized.cpp. */
++void mlx_operator_set_row_exact(bool on);
+ 
+ /**@}*/
+ 
+diff --git a/Source/Cmlx/mlx/mlx/backend/metal/quantized.cpp b/Source/Cmlx/mlx/mlx/backend/metal/quantized.cpp
+index 1ae99a8..a39895c 100644
+--- a/Source/Cmlx/mlx/mlx/backend/metal/quantized.cpp
++++ b/Source/Cmlx/mlx/mlx/backend/metal/quantized.cpp
+@@ -13,8 +13,18 @@
+ #include "mlx/primitives.h"
+ #include "mlx/utils.h"
+ 
++#include <atomic>
++#include <limits>
++
+ namespace mlx::core {
+ 
++// Operator: while set, a quantized matrix product with transposed weights runs the one-vector
++// kernel (qmv) for every row, whatever the number of rows, so each row's result equals the
++// result for that row alone. Operator's speculative decoding verifies a draft of several tokens
++// in one call and must get exactly what decoding one token at a time gets. Set it only around
++// evaluating such a graph (kernels are chosen when a graph is evaluated).
++static std::atomic<bool> operator_row_exact{false};
++
+ namespace {
+ 
+ template <typename... Args>
+@@ -1759,7 +1769,8 @@ void dispatch_qmv(
+ 
+   // Small batch so route to qmv_wide, which reuses each weight group across the
+   // M vectors.
+-  if (M >= 2 && use_qmv_wide(mode, d) && !global_scale) {
++  if (M >= 2 && use_qmv_wide(mode, d) && !global_scale &&
++      !operator_row_exact.load(std::memory_order_relaxed)) {
+     qmv_wide(x, w, scales, biases, out, group_size, bits, M, N, K, d, s, mode);
+     return;
+   }
+@@ -1802,6 +1813,9 @@ void QuantizedMatmul::eval_gpu(const std::vector<array>& inputs, array& out) {
+   int N = out.shape(-1);
+ 
+   int vector_limit = transpose_ ? get_qmv_batch_limit(K, N, d) : 4;
++  if (transpose_ && operator_row_exact.load(std::memory_order_relaxed)) {
++    vector_limit = std::numeric_limits<int>::max();
++  }
+   auto mode = quantization_mode_to_string(mode_);
+   // It is a matrix matrix product.
+   if (M >= vector_limit) {
+@@ -2122,3 +2136,7 @@ void fast::ConvertFP8::eval_gpu(
+ }
+ 
+ } // namespace mlx::core
++
++extern "C" void mlx_operator_set_row_exact(bool on) {
++  mlx::core::operator_row_exact.store(on, std::memory_order_relaxed);
++}

@@ -1,0 +1,6 @@
+{
+    "agents": ["claude_code", "codex"],
+    "guidelines": false,
+    "mcp": true,
+    "skills": []
+}

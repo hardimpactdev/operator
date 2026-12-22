@@ -1,0 +1,11 @@
+{
+  "identifier": "history",
+  "description": "Menu-bar transcription panel: events, and Escape hides the panel",
+  "windows": [
+    "history"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-hide"
+  ]
+}

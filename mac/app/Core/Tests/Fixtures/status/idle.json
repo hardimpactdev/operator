@@ -1,0 +1,104 @@
+{
+  "status": "idle",
+  "commandActive": false,
+  "cancelledAt": 1791796360467,
+  "model": "cohere-transcribe",
+  "loaded": null,
+  "queued": false,
+  "autoPaste": true,
+  "pauseTranscription": true,
+  "pausePreparedSeconds": 0,
+  "lastPauseTranscription": {
+    "reusedPass": false,
+    "stopSeen": 0,
+    "selfPasses": 0,
+    "afterPassSpeech": 0,
+    "liveSeconds": 0,
+    "remainingSeconds": 1.269,
+    "afterPassSeconds": 0,
+    "reused": 0,
+    "stopTranscribeSeconds": 0.16811458324082196,
+    "rolls": 0,
+    "drafts": 0,
+    "keptOpen": 0,
+    "preparedSeconds": 0,
+    "silentTail": false,
+    "stopCleaned": 1,
+    "settled": 0,
+    "passes": 1,
+    "stopSentences": 1,
+    "joinedTail": false,
+    "located": 0,
+    "unconfirmed": 0,
+    "selfSeconds": 0,
+    "sentences": 0,
+    "segments": 0
+  },
+  "microphone": true,
+  "lastScreenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "source": "Screen Recording permission required"
+  },
+  "postProcessing": {
+    "model": "qwen35-4b",
+    "state": "loading",
+    "cleaned": 1,
+    "keptOriginal": 0,
+    "timedOut": 0,
+    "unchanged": 1,
+    "alternativesOffered": 0,
+    "alternativesApplied": 0
+  },
+  "termFix": true,
+  "languageDetector": "whisper",
+  "language": "auto",
+  "lastRoute": {
+    "audioSeconds": 1.27,
+    "detectSeconds": 0.419,
+    "rawProbability": 0.976,
+    "speechSeconds": 0.52,
+    "mass": 0.995,
+    "source": "stop",
+    "attempts": [
+      {
+        "detector": "whisper",
+        "mass": 0.995,
+        "audioSeconds": 1.27,
+        "language": "en",
+        "probability": 0.982,
+        "source": "stop",
+        "speechSeconds": 0.52,
+        "second": "es",
+        "rawProbability": 0.976,
+        "raw": "en",
+        "detectSeconds": 0.419
+      }
+    ],
+    "raw": "en",
+    "detector": "whisper",
+    "detected": "en",
+    "probability": 0.982,
+    "model": "cohere-transcribe",
+    "language": "en"
+  },
+  "server": null,
+  "error": null,
+  "keyboard": {
+    "type": "keyboardPermissions",
+    "engine": "native",
+    "accessibility": true,
+    "inputMonitoring": true,
+    "hotkey": true,
+    "secureInput": false,
+    "escapeShortcut": {
+      "registered": false,
+      "error": 0
+    },
+    "shortcutHotkey": {
+      "registered": false,
+      "error": 0
+    }
+  }
+}

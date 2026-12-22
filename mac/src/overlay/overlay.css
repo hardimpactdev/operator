@@ -1,0 +1,14 @@
+:root { font-family: -apple-system, BlinkMacSystemFont, sans-serif; color-scheme: dark; background: transparent; }
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+.overlay-stage { width: 100%; height: 100%; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; user-select: none; }
+.overlay-stage[data-phase="hidden"] { visibility: hidden; }
+.overlay-caption { max-width: 396px; padding: 8px 12px; border-radius: 14px; background: rgba(25,25,25,.94); border: .5px solid rgba(255,255,255,.15); box-shadow: 0 3px 10px #0003; color: white; font-size: 13px; line-height: 1.35; text-align: center; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.overlay-pill { width: 124px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 22px; background: rgba(25,25,25,.94); border: .5px solid rgba(255,255,255,.15); box-shadow: 0 3px 10px #0003; }
+.overlay-bars { display: flex; align-items: center; gap: 2.5px; height: 30px; width: 92.5px; }
+/* Full height is voiceMotion.ts MAX_HEIGHT; it sets --s. The vertical radius is divided by --s
+   so the scaled bar keeps round ends of half its width. */
+.overlay-bars span { --s: 0.0847; flex: 0 0 2.5px; width: 2.5px; height: 29.5px; border-radius: 1.25px / calc(1.25px / var(--s)); transform: scaleY(var(--s)); background: white; }
+.preview-controls { margin: 20px; max-width: 320px; display: grid; gap: 16px; color: #ddd; padding: 20px; border-radius: 14px; background: #222; font-size: 13px; }
+.preview-controls label { display: grid; gap: 10px; }
+.preview-controls small { color: #aaa; }

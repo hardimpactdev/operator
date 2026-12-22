@@ -1,0 +1,47 @@
+import type { CSSProperties } from "react";
+import {
+    CircleCheckIcon,
+    InfoIcon,
+    Loader2Icon,
+    OctagonXIcon,
+    TriangleAlertIcon,
+} from "lucide-react";
+import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useAppearance } from "@/hooks/use-appearance";
+
+function Toaster({ ...props }: ToasterProps) {
+    const { resolvedAppearance } = useAppearance();
+
+    return (
+        <Sonner
+            theme={resolvedAppearance}
+            className="toaster group"
+            icons={{
+                success: <CircleCheckIcon className="size-4" />,
+                info: <InfoIcon className="size-4" />,
+                warning: <TriangleAlertIcon className="size-4" />,
+                error: <OctagonXIcon className="size-4" />,
+                loading: <Loader2Icon className="size-4 animate-spin" />,
+            }}
+            style={
+                {
+                    "--normal-bg": "var(--popover)",
+                    "--normal-text": "var(--popover-foreground)",
+                    "--normal-border": "var(--border)",
+                    "--border-radius": "var(--radius-xl)",
+                } as CSSProperties
+            }
+            toastOptions={{
+                classNames: {
+                    toast: "cn-toast !border-border !bg-popover !text-popover-foreground dark:!bg-sidebar",
+                    success: "!border-border !bg-popover dark:!bg-sidebar",
+                    title: "!text-popover-foreground dark:!text-foreground",
+                    icon: "!text-foreground",
+                },
+            }}
+            {...props}
+        />
+    );
+}
+
+export { Toaster };

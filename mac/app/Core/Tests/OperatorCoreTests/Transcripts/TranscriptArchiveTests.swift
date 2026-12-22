@@ -1,0 +1,232 @@
+import Foundation
+import Testing
+@testable import OperatorCore
+
+struct TranscriptArchiveTests {
+    func temporary() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("operator-review-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+    func run(_ id: String) -> Run {
+        var run = Run(id: id, text: "Use 3 TB.", mode: .dictation, created: "2026-11-04T10:00:00Z")
+        run.extra = ["reviewVersion": .int(1), "recognition": .string("use three terabytes"), "workerFinal": .string("Use three terabytes.")]
+        return run
+    }
+    @Test func evidenceBatchPreservesOrderAndCannotRestoreDeletedRuns() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try archive.save(run("kept"))
+        try archive.delete("deleted")
+        let first = TranscriptArchive.Entry(id: "first", fields: .object([:]))
+        let second = TranscriptArchive.Entry(id: "second", fields: .object([:]))
+        try archive.append([(first, "deleted"), (first, "kept"), (second, "kept"), (first, "kept")])
+        let reopened = try TranscriptArchive(stateFolder: dir)
+        #expect(try reopened.detail("kept")?.stages.map(\.id) == ["first", "second"])
+        #expect(try reopened.detail("deleted") == nil)
+    }
+    @Test func archiveSurvivesCapRestartAndMigrationWithoutInventingEvidence() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let legacy = Run(id: "legacy", text: "Only final text", model: "cohere-transcribe")
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try archive.migrate([legacy])
+        for index in 0..<125 { try archive.save(run("\(index)")) }
+        let reopened = try TranscriptArchive(stateFolder: dir)
+        let first = try reopened.page(limit: 100)
+        #expect(first.runs.count == 100)
+        #expect(first.runs.first?.id == "124")
+        let second = try reopened.page(before: first.next, limit: 100)
+        #expect(second.runs.count == 26)
+        let detail = try #require(try reopened.detail("legacy"))
+        #expect(detail.run.extra["recognition"] == nil)
+        #expect(detail.stages.isEmpty && detail.corrections.isEmpty)
+        #expect(detail.audio == .unavailable)
+        try reopened.delete("legacy")
+        try reopened.migrate([legacy])
+        #expect(try reopened.run(id: "legacy") == nil)
+    }
+    @Test func correctionsAreIndependentVersionedAndRequireExplicitApproval() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try archive.save(run("one"))
+        #expect(try archive.detail("one")?.corrections.isEmpty == true)
+        try archive.correct("one", stage: .recognition, target: "Use 3 TB, Nick.", approvedUnchanged: false)
+        try archive.correct("one", stage: .formatting, target: "Use 3 TB.\nNick.", approvedUnchanged: false,
+                            input: "Use 3 TB, Nick.", inputSource: "recognition correction")
+        try archive.correct("one", stage: .recognition, target: "Use 100%.", approvedUnchanged: false)
+        try archive.correct("one", stage: .formatting, target: "Use 3 TB.", approvedUnchanged: true,
+                            input: "use three terabytes", inputSource: "recognition assembly")
+        #expect(throws: ArchiveError.self) {
+            try archive.correct("one", stage: .recognition, target: "different", approvedUnchanged: true)
+        }
+        #expect(throws: ArchiveError.self) {
+            try archive.correct("one", stage: .formatting, target: "text", approvedUnchanged: false)
+        }
+        let reopened = try TranscriptArchive(stateFolder: dir)
+        let detail = try #require(try reopened.detail("one"))
+        #expect(detail.run.text == "Use 3 TB.")
+        #expect(detail.corrections.count == 4)
+        #expect(detail.corrections[1].input == "Use 3 TB, Nick.")
+        #expect(detail.corrections.last?.approvedUnchanged == true)
+        #expect(Set(detail.corrections.map(\.id)).count == 4)
+        #expect(detail.corrections.allSatisfy { !$0.created.isEmpty })
+        var changed = run("one"); changed.text = "Overwritten original"; try reopened.save(changed)
+        #expect(try reopened.run(id: "one")?.text == "Use 3 TB.")
+    }
+    @Test func faultsAppendAndTheLastOneCounts() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try archive.save(run("one"))
+        #expect(try archive.detail("one")?.fault == nil)
+        try archive.markFault("one", source: .formatting)
+        try archive.markFault("one", source: .recognition)
+        let reopened = try TranscriptArchive(stateFolder: dir)
+        let detail = try #require(try reopened.detail("one"))
+        #expect(detail.faults.map(\.source) == [.formatting, .recognition])
+        #expect(detail.fault == .recognition)
+        #expect(detail.faults.allSatisfy { !$0.created.isEmpty })
+        #expect(throws: ArchiveError.self) { try reopened.markFault("missing", source: .both) }
+        try reopened.delete("one")
+        try reopened.save(run("one"))
+        #expect(try reopened.detail("one") == nil)
+        #expect(throws: ArchiveError.self) { try reopened.markFault("one", source: .neither) }
+    }
+    @Test func rowMarksReadTheLastMarkPerRun() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        for id in ["a", "b", "c"] { try archive.save(run(id)) }
+        try archive.markFault("a", source: .recognition)
+        try archive.markFault("a", source: .neither)
+        try archive.markFault("b", source: .both)
+        #expect(try archive.faults(["a", "b", "c"]) == ["a": .neither, "b": .both])
+        #expect(try archive.faults([]).isEmpty)
+    }
+    @MainActor @Test func historyMarksCorrectAndKeepsMarksAcrossLaunches() async throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = StateStore(folder: dir)
+        let history = TranscriptHistory(store: store, runs: [run("one"), run("two")])
+        try await history.markFault("one", source: .neither)
+        #expect(history.faults == ["one": .neither])
+        let reopened = TranscriptHistory(store: store)
+        #expect(reopened.faults["one"] == .neither && reopened.faults["two"] == nil)
+        try await reopened.delete("one")
+        #expect(reopened.faults["one"] == nil)
+    }
+    @Test func markingAStageWrongKeepsTheOtherStage() {
+        typealias Source = TranscriptArchive.Fault.Source
+        #expect(Source.marking(.recognition, wrong: nil) == .recognition)
+        #expect(Source.marking(.recognition, wrong: .neither) == .recognition)
+        #expect(Source.marking(.formatting, wrong: .recognition) == .both)
+        #expect(Source.marking(.recognition, wrong: .formatting) == .both)
+        #expect(Source.marking(.formatting, wrong: .both) == .both)
+        #expect(Source.both.isWrong(.recognition) && Source.both.isWrong(.formatting))
+        #expect(Source.recognition.isWrong(.recognition) && !Source.recognition.isWrong(.formatting))
+        #expect(!Source.neither.isWrong(.recognition) && !Source.neither.isWrong(.formatting))
+    }
+    @Test func stagesRemainDistinctAndSessionScoped() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        let raw = TranscriptArchive.Entry(fields: .object(["stage": .string("recognition"), "output": .string("quen and three terabytes")]))
+        try archive.append(raw, run: "a")
+        try archive.append(.init(fields: .object(["stage": .string("qwenRewrite"), "input": .string("Qwen and three terabytes"), "output": .string("Qwen and three terabytes.")])), run: "a")
+        try archive.append(.init(fields: .object(["stage": .string("recognition"), "output": .string("Other session")])), run: "b")
+        try archive.save(run("b")); try archive.save(run("a"))
+        #expect(try archive.detail("a")?.stages.count == 2)
+        #expect(try archive.detail("a")?.stages.first == raw)
+        #expect(try archive.detail("b")?.stages.count == 1)
+        try archive.append(raw, run: "a")
+        #expect(try archive.detail("a")?.stages.count == 2)
+    }
+    @Test func deletionRemovesAudioCorrectionsEvidenceAndRejectsLateWrites() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        let id = "../untrusted/session"
+        try archive.save(run(id))
+        let audioDir = archive.recordingFolder(id)
+        try FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 100).write(to: audioDir.appendingPathComponent("audio.wav"))
+        try archive.correct(id, stage: .recognition, target: "Correct", approvedUnchanged: false)
+        try archive.append(.init(fields: .string("evidence")), run: id)
+        try archive.delete(id)
+        #expect(!FileManager.default.fileExists(atPath: audioDir.appendingPathComponent("audio.wav").path))
+        #expect(FileManager.default.fileExists(atPath: audioDir.appendingPathComponent("deleted").path))
+        try archive.save(run(id)); try archive.append(.init(fields: .string("late")), run: id)
+        #expect(try archive.detail(id) == nil)
+        #expect(try archive.page().runs.isEmpty)
+    }
+    @Test func completePartialRecoversOnlyWhenStoppedSampleCountMatches() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        var complete = run("complete"); complete.extra["sampleCount"] = .int(2)
+        try archive.save(complete)
+        let audioDir = archive.recordingFolder("complete")
+        try FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
+        var wav = Data("RIFF".utf8)
+        func u32(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
+        func u16(_ value: UInt16) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
+        u32(36); wav.append(Data("WAVEfmt ".utf8)); u32(16); u16(1); u16(1); u32(16000); u32(32000); u16(2); u16(16)
+        wav.append(Data("data".utf8)); u32(0); u16(100); u16(200)
+        try wav.write(to: audioDir.appendingPathComponent("audio.partial"))
+        let reopened = try TranscriptArchive(stateFolder: dir)
+        let detail = try #require(try reopened.detail("complete"))
+        guard case .available(let url) = detail.audio else { Issue.record("Full partial recording did not recover"); return }
+        #expect(try Data(contentsOf: url).suffix(4) == wav.suffix(4))
+        var short = run("short"); short.extra["sampleCount"] = .int(4)
+        try archive.save(short)
+        let shortDir = archive.recordingFolder("short")
+        try FileManager.default.createDirectory(at: shortDir, withIntermediateDirectories: true)
+        try wav.write(to: shortDir.appendingPathComponent("audio.partial"))
+        #expect(try reopened.detail("short")?.audio == .incomplete)
+        try Data(repeating: 0, count: 52).write(to: shortDir.appendingPathComponent("audio.wav"))
+        #expect(try reopened.detail("short")?.audio == .failed("Recording is empty or damaged"))
+    }
+
+    @Test func pendingRecoveryDoesNotInventFinalsOrOverwriteCompletedRecords() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        var pending = run("interrupted"); pending.text = ""; pending.extra.removeValue(forKey: "recognition")
+        try archive.begin(pending)
+        try archive.append(.init(fields: .object(["stage": .string("recognition"), "output": .string("partial actual output")])), run: pending.id)
+        try archive.begin(run("finished")); try archive.save(run("finished"))
+        try archive.begin(run("cancelled")); try archive.delete("cancelled")
+        let reopened = try TranscriptArchive(stateFolder: dir)
+        try reopened.recoverInterrupted()
+        let detail = try #require(try reopened.detail(pending.id))
+        #expect(detail.run.text.isEmpty)
+        #expect(detail.run.extra["recognition"] == nil)
+        #expect(detail.run.extra["interrupted"]?.string != nil)
+        #expect(detail.stages.count == 1)
+        #expect(try reopened.run(id: "finished")?.text == "Use 3 TB.")
+        #expect(try reopened.run(id: "finished")?.extra["interrupted"] == nil)
+        #expect(try reopened.run(id: "cancelled") == nil)
+    }
+    @Test func failedAudioEvidenceSurvivesWithoutErrorSidecarAndInvalidCountsDoNotTrap() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        var record = run("failure"); record.extra["sampleCount"] = .double(1e100)
+        try archive.save(record)
+        try archive.append(.init(fields: .object(["stage": .string("audioArchive"), "status": .string("failed"), "reason": .string("Permission denied")])), run: record.id)
+        #expect(try archive.detail(record.id)?.audio == .failed("Permission denied"))
+        #expect(archive.audio(record.id, samples: Int.max) == .failed("Invalid recording sample count"))
+    }
+    @Test func missingFailedIncompleteAndUnsafeAudioAreHonest() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try archive.save(run("a"))
+        #expect(try archive.detail("a")?.audio == .missing)
+        let audioDir = archive.recordingFolder("a")
+        try FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
+        try Data([1, 2]).write(to: audioDir.appendingPathComponent("audio.partial"))
+        #expect(try archive.detail("a")?.audio == .incomplete)
+        try Data("Disk full".utf8).write(to: audioDir.appendingPathComponent("error.txt"))
+        #expect(try archive.detail("a")?.audio == .failed("Disk full"))
+        try FileManager.default.removeItem(at: audioDir)
+        try FileManager.default.createSymbolicLink(at: audioDir, withDestinationURL: dir)
+        #expect(try archive.detail("a")?.audio == .failed("Recording path is not safe"))
+        #expect(throws: ArchiveError.self) { try archive.delete("a") }
+        let mode = try FileManager.default.attributesOfItem(atPath: archive.folder.path)[.posixPermissions] as? Int
+        #expect(mode == 0o700)
+        let fileMode = try FileManager.default.attributesOfItem(atPath: archive.folder.appendingPathComponent("archive.sqlite").path)[.posixPermissions] as? Int
+        #expect(fileMode == 0o600)
+    }
+}

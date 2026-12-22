@@ -1,0 +1,124 @@
+# XcodeGen spec (brew install xcodegen). `xcodegen generate` writes Operator.xcodeproj; commit both,
+# as ios/ does. scripts/build-native-app.sh runs it.
+#
+# The native Operator: one macOS app, com.nckrtl.operator, the same bundle layout as the Tauri app
+# (Contents/MacOS/operator, the helpers in Contents/Resources), so scripts/sign-app.sh and
+# install.sh keep working. Xcode does not sign: scripts/sign-app.sh signs the built bundle
+# inside out with the Developer ID afterwards (never Xcode automatic signing; it would reset
+# Operator's macOS permissions).
+name: Operator
+options:
+  bundleIdPrefix: com.nckrtl
+  deploymentTarget:
+    macOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    # As the Tauri bundle (CFBundleVersion 0.1.0).
+    CURRENT_PROJECT_VERSION: "0.1.0"
+    DEVELOPMENT_TEAM: 9SVJ4SYB9B
+packages:
+  # The shared design language (../design-kit, a checkout of the DesignKit repository), next to the operator repository.
+  DesignKit:
+    path: DesignKit
+  # Operator's logic without UI (mac/app/Core).
+  OperatorKit:
+    path: Core
+targets:
+  Operator:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: ../../ios/Shared/VoiceMotion.swift
+        group: Shared
+      - path: ../../ios/Shared/VoiceBarPath.swift
+        group: Shared
+      - path: Resources/icon.icns
+        buildPhase: resources
+      - path: Resources/Brand.xcassets
+        buildPhase: resources
+      - path: Resources/tray.png
+        buildPhase: resources
+      - path: Resources/tray-active.png
+        buildPhase: resources
+      # Settings → About: the privacy statement and the third-party notices (scripts/notices.py).
+      - path: ../docs/privacy.md
+        group: Resources
+        buildPhase: resources
+      - path: Resources/third-party-notices.txt
+        buildPhase: resources
+    dependencies:
+      - package: DesignKit
+      - package: OperatorKit
+        product: OperatorCore
+      - package: OperatorKit
+        product: OperatorPlatform
+      - package: OperatorKit
+        product: OperatorCommands
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Operator
+        CFBundleName: Operator
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIconFile: icon
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "27.0"
+        LSApplicationCategoryType: public.app-category.productivity
+        # Menu-bar-only, like Annotator: a Dock app's flyout menus do not open over full-screen apps.
+        LSUIElement: true
+        NSHighResolutionCapable: true
+        NSMicrophoneUsageDescription: Operator records your voice for dictation. Audio stays on this Mac unless you enable remote transcription.
+        NSLocalNetworkUsageDescription: Operator connects to your Operator server, when you set one up, to transcribe there.
+    postBuildScripts:
+      # Settings → About: the commit (with -dirty for uncommitted changes) and the UTC build date,
+      # as src-tauri/build.rs set OPERATOR_COMMIT and OPERATOR_BUILD_DATE. Xcode does not sign, so the
+      # processed Info.plist may change here; scripts/sign-app.sh signs afterwards.
+      - name: Build info
+        script: |
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          commit=$(git -C "$SRCROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+          if [ -n "$(git -C "$SRCROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then commit="$commit-dirty"; fi
+          date=$(date -u +%Y-%m-%d)
+          for pair in "OperatorCommit:$commit" "OperatorBuildDate:$date"; do
+            key=${pair%%:*}; value=${pair#*:}
+            /usr/libexec/PlistBuddy -c "Set :$key $value" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$key string $value" "$plist"
+          done
+        basedOnDependencyAnalysis: false
+      # The helpers and speech resources, placed as the Tauri bundle has them. Warns and goes on
+      # when they are not built yet (scripts/build-native.sh, scripts/build-whisper.sh).
+      - name: Copy helpers
+        script: 'bash "$SRCROOT/../scripts/native-copy-helpers.sh" "$TARGET_BUILD_DIR/$WRAPPER_NAME"'
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_NAME: Operator
+        PRODUCT_MODULE_NAME: Operator
+        # The Tauri bundle's executable name: sign-app.sh, install.sh and TCC know it.
+        EXECUTABLE_NAME: operator
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator # Generated from ProductIdentity.bundleID.
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        # Used by scripts/sign-app.sh, not by Xcode (Xcode does not sign).
+        CODE_SIGN_ENTITLEMENTS: Resources/Operator.entitlements
+        COMBINE_HIDPI_IMAGES: YES
+        DEAD_CODE_STRIPPING: YES
+schemes:
+  Operator:
+    build:
+      targets:
+        Operator: all
+    run:
+      config: Debug
+    archive:
+      config: Release

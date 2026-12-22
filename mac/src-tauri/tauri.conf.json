@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Operator",
+  "version": "0.1.0",
+  "identifier": "com.nckrtl.operator",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Operator",
+        "width": 840,
+        "height": 580,
+        "minWidth": 700,
+        "minHeight": 480,
+        "transparent": true,
+        "windowEffects": { "effects": ["sidebar"], "state": "followsWindowActiveState" },
+        "backgroundThrottling": "disabled",
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 28 }
+      },
+      {
+        "label": "overlay",
+        "title": "Operator recording indicator",
+        "url": "overlay.html",
+        "width": 148,
+        "height": 68,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "resizable": false,
+        "focus": false,
+        "focusable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "backgroundThrottling": "disabled"
+      },
+      {
+        "label": "history",
+        "title": "Operator transcriptions",
+        "url": "history.html",
+        "width": 360,
+        "height": 520,
+        "visible": false,
+        "decorations": false,
+        "shadow": true,
+        "resizable": false,
+        "focus": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "backgroundThrottling": "disabled",
+        "transparent": true,
+        "backgroundColor": "#00000000",
+        "windowEffects": { "effects": ["popover"], "state": "active", "radius": 16 }
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
+    },
+    "macOSPrivateApi": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "resources": {
+      "binaries/operator-native": "operator-native",
+      "binaries/operator-stt": "operator-stt",
+      "binaries/mlx.metallib": "mlx.metallib",
+      "binaries/silero-vad/": "silero-vad/",
+      "../whisper/Resources/cleanup_rules.json": "speech/cleanup_rules.json",
+      "../whisper/Resources/models.json": "speech/models.json",
+      "../whisper/Resources/vendor/stopwords_iso/": "speech/vendor/stopwords_iso/",
+      "../whisper/Resources/vendor/common_words/": "speech/vendor/common_words/",
+      "../whisper/Resources/vendor/dictation_cleanup/LICENSE": "speech/vendor/dictation_cleanup/LICENSE",
+      "../whisper/Resources/vendor/dictation_cleanup/UPSTREAM.md": "speech/vendor/dictation_cleanup/UPSTREAM.md",
+      "binaries/FluidAudio_FluidAudio.bundle": "FluidAudio_FluidAudio.bundle",
+      "binaries/OperatorNative_OperatorNative.bundle": "OperatorNative_OperatorNative.bundle"
+    },
+    "macOS": {
+      "minimumSystemVersion": "27.0",
+      "infoPlist": "Info.plist",
+      "entitlements": "Entitlements.plist"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns"
+    ]
+  }
+}

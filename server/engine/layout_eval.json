@@ -1,0 +1,250 @@
+{
+ "about": "Note dictations with their expected layout (note style). kind list: an enumeration that becomes a list; plain: no list (a two-topic note may get a paragraph break). Scored by layout_eval.py.",
+ "cases": [
+  {
+   "id": "en-01",
+   "language": "en",
+   "kind": "list",
+   "text": "So, if I now say I want to list a couple of benefits, it's fast, it's good, and it's very reliable. Would this get formatted properly as a list then? I wonder.",
+   "expected": "So, if I now say I want to list a couple of benefits:\n- it's fast\n- it's good\n- it's very reliable.\n\nWould this get formatted properly as a list then? I wonder."
+  },
+  {
+   "id": "en-02",
+   "language": "en",
+   "kind": "list",
+   "text": "So, there are three things that I think are very important to transcribing. One is correctness of whatever I have spoken, so transcription quality, but also formatting and ultimately transcription speed. And other than that, the rest might not be super important, but those three are the most important things.",
+   "expected": "So, there are three things that I think are very important to transcribing:\n- One is correctness of whatever I have spoken, so transcription quality\n- but also formatting\n- and ultimately transcription speed.\n\nAnd other than that, the rest might not be super important, but those three are the most important things."
+  },
+  {
+   "id": "en-03",
+   "language": "en",
+   "kind": "list",
+   "text": "For the weekend I need to buy eggs, milk, two loaves of bread, and some coffee beans.",
+   "expected": "For the weekend I need to buy:\n- eggs\n- milk\n- two loaves of bread\n- some coffee beans."
+  },
+  {
+   "id": "en-04",
+   "language": "en",
+   "kind": "list",
+   "text": "Things to do tomorrow. First, call the dentist about the appointment. Second, send the invoice to Mark. Third, renew the parking permit.",
+   "expected": "Things to do tomorrow:\n- First, call the dentist about the appointment.\n- Second, send the invoice to Mark.\n- Third, renew the parking permit."
+  },
+  {
+   "id": "en-05",
+   "language": "en",
+   "kind": "plain",
+   "text": "Notes from the design meeting. We agreed to keep the dark theme as the default and to drop the sidebar on phones. On another topic, the release moves to next Thursday because QA needs two more days.",
+   "expected": "Notes from the design meeting. We agreed to keep the dark theme as the default and to drop the sidebar on phones.\n\nOn another topic, the release moves to next Thursday because QA needs two more days."
+  },
+  {
+   "id": "en-06",
+   "language": "en",
+   "kind": "list",
+   "text": "For the trip I should pack a few things. One is the passport, also the charger for the laptop, and finally a warm jacket because it gets cold at night.",
+   "expected": "For the trip I should pack a few things:\n- One is the passport\n- also the charger for the laptop\n- and finally a warm jacket because it gets cold at night."
+  },
+  {
+   "id": "en-07",
+   "language": "en",
+   "kind": "list",
+   "text": "Ideas for the app: a widget for the lock screen, a share extension, an Apple Watch app and better search.",
+   "expected": "Ideas for the app:\n- a widget for the lock screen\n- a share extension\n- an Apple Watch app\n- better search."
+  },
+  {
+   "id": "en-08",
+   "language": "en",
+   "kind": "list",
+   "text": "Here is how to set up the server. First you install Docker. Then you copy the compose file to the machine. Next you create the data folder. Finally you start it with docker compose up.",
+   "expected": "Here is how to set up the server:\n- First you install Docker.\n- Then you copy the compose file to the machine.\n- Next you create the data folder.\n- Finally you start it with docker compose up."
+  },
+  {
+   "id": "en-09",
+   "language": "en",
+   "kind": "list",
+   "text": "The kitchen renovation is almost done, only the tiles are left. For the garden we still need a new hose, a rake, some seeds and a bag of soil.",
+   "expected": "The kitchen renovation is almost done, only the tiles are left.\n\nFor the garden we still need:\n- a new hose\n- a rake\n- some seeds\n- a bag of soil."
+  },
+  {
+   "id": "en-10",
+   "language": "en",
+   "kind": "list",
+   "text": "Bugs I found today: the keyboard drops the last word, the settings screen flickers in dark mode, and the share sheet crashes on big files.",
+   "expected": "Bugs I found today:\n- the keyboard drops the last word\n- the settings screen flickers in dark mode\n- the share sheet crashes on big files."
+  },
+  {
+   "id": "en-11",
+   "language": "en",
+   "kind": "list",
+   "text": "I like the new laptop because it's light, it's quiet, and the battery lasts all day.",
+   "expected": "I like the new laptop because:\n- it's light\n- it's quiet\n- the battery lasts all day."
+  },
+  {
+   "id": "en-12",
+   "language": "en",
+   "kind": "list",
+   "text": "Meeting with Sarah about the launch. Action items are to finish the landing page, record the demo video, and write the press release. We meet again on Friday.",
+   "expected": "Meeting with Sarah about the launch. Action items are to:\n- finish the landing page\n- record the demo video\n- write the press release.\n\nWe meet again on Friday."
+  },
+  {
+   "id": "en-13",
+   "language": "en",
+   "kind": "list",
+   "text": "I need to go to the store later today. We're out of rice. We also need tomatoes, onions, garlic and olive oil.",
+   "expected": "I need to go to the store later today. We're out of rice. We also need:\n- tomatoes\n- onions\n- garlic\n- olive oil."
+  },
+  {
+   "id": "nl-14",
+   "language": "nl",
+   "kind": "list",
+   "text": "Voor vanavond moet ik nog halen: pasta, tomaten, een ui en parmezaanse kaas.",
+   "expected": "Voor vanavond moet ik nog halen:\n- pasta\n- tomaten\n- een ui\n- parmezaanse kaas."
+  },
+  {
+   "id": "nl-15",
+   "language": "nl",
+   "kind": "list",
+   "text": "Ik wil even de voordelen noemen, het is snel, het is goedkoop en het is heel betrouwbaar. Ik denk dat dat genoeg is.",
+   "expected": "Ik wil even de voordelen noemen:\n- het is snel\n- het is goedkoop\n- het is heel betrouwbaar.\n\nIk denk dat dat genoeg is."
+  },
+  {
+   "id": "nl-16",
+   "language": "nl",
+   "kind": "list",
+   "text": "Morgen moet ik drie dingen doen. Eerst de auto naar de garage brengen. Daarna de huur overmaken. En als laatste mijn moeder bellen.",
+   "expected": "Morgen moet ik drie dingen doen:\n- Eerst de auto naar de garage brengen.\n- Daarna de huur overmaken.\n- En als laatste mijn moeder bellen."
+  },
+  {
+   "id": "nl-17",
+   "language": "nl",
+   "kind": "plain",
+   "text": "Uit het overleg van vandaag. Het budget voor volgend jaar is goedgekeurd. Wat betreft het kantoor, we verhuizen in maart naar de tweede verdieping.",
+   "expected": "Uit het overleg van vandaag. Het budget voor volgend jaar is goedgekeurd.\n\nWat betreft het kantoor, we verhuizen in maart naar de tweede verdieping."
+  },
+  {
+   "id": "nl-18",
+   "language": "nl",
+   "kind": "list",
+   "text": "Voor de vakantie neem ik mee: zonnebrand, een dik boek, mijn zwembroek en de oplader van de telefoon.",
+   "expected": "Voor de vakantie neem ik mee:\n- zonnebrand\n- een dik boek\n- mijn zwembroek\n- de oplader van de telefoon."
+  },
+  {
+   "id": "nl-19",
+   "language": "nl",
+   "kind": "list",
+   "text": "Er zijn drie dingen belangrijk voor de app. Eén is dat de tekst klopt, ook de opmaak, en uiteindelijk de snelheid.",
+   "expected": "Er zijn drie dingen belangrijk voor de app:\n- Eén is dat de tekst klopt\n- ook de opmaak\n- en uiteindelijk de snelheid."
+  },
+  {
+   "id": "nl-20",
+   "language": "nl",
+   "kind": "list",
+   "text": "Ideeën voor het weekend zijn fietsen in de duinen, naar de markt gaan of een film kijken.",
+   "expected": "Ideeën voor het weekend zijn:\n- fietsen in de duinen\n- naar de markt gaan\n- een film kijken."
+  },
+  {
+   "id": "nl-21",
+   "language": "nl",
+   "kind": "list",
+   "text": "We hebben voor het ontbijt nog nodig: melk, eieren en brood. Verder is alles in huis.",
+   "expected": "We hebben voor het ontbijt nog nodig:\n- melk\n- eieren\n- brood.\n\nVerder is alles in huis."
+  },
+  {
+   "id": "en-22",
+   "language": "en",
+   "kind": "list",
+   "text": "Quick notes from the weekly sync. The new onboarding flow is live and the first numbers look good, sign-ups went up by about twenty percent. There are three open issues. First, the password reset email sometimes lands in spam. Second, the Android build is still failing on the older phones. Third, nobody owns the support inbox at the moment. On another topic, the office will be closed on the twenty-seventh, so plan your work around that. For the next sprint we want to finish the billing page, add export to CSV, clean up the settings screen and write the missing tests for the sync engine. That's all for this week.",
+   "expected": "Quick notes from the weekly sync. The new onboarding flow is live and the first numbers look good, sign-ups went up by about twenty percent. There are three open issues:\n- First, the password reset email sometimes lands in spam.\n- Second, the Android build is still failing on the older phones.\n- Third, nobody owns the support inbox at the moment.\n\nOn another topic, the office will be closed on the twenty-seventh, so plan your work around that.\n\nFor the next sprint we want to:\n- finish the billing page\n- add export to CSV\n- clean up the settings screen\n- write the missing tests for the sync engine.\n\nThat's all for this week."
+  },
+  {
+   "id": "nl-23",
+   "language": "nl",
+   "kind": "list",
+   "text": "Aantekeningen van het teamoverleg. De nieuwe website staat sinds maandag online en de reacties zijn positief. We hebben nog een paar punten. Eén is dat de contactpagina op de telefoon niet goed laadt, ook moeten de foto's kleiner en uiteindelijk willen we een Engelse versie. Wat betreft de planning, de presentatie voor de klant is verschoven naar donderdag. Voor die presentatie hebben we nodig: de nieuwe cijfers, een demo van de app en een korte planning voor het voorjaar. Dat was het.",
+   "expected": "Aantekeningen van het teamoverleg. De nieuwe website staat sinds maandag online en de reacties zijn positief. We hebben nog een paar punten:\n- Eén is dat de contactpagina op de telefoon niet goed laadt\n- ook moeten de foto's kleiner\n- en uiteindelijk willen we een Engelse versie.\n\nWat betreft de planning, de presentatie voor de klant is verschoven naar donderdag. Voor die presentatie hebben we nodig:\n- de nieuwe cijfers\n- een demo van de app\n- een korte planning voor het voorjaar.\n\nDat was het."
+  },
+  {
+   "id": "en-24",
+   "language": "en",
+   "kind": "plain",
+   "text": "Remind me to call Tom back about the invoice before Friday, he needs the numbers for his report.",
+   "expected": "Remind me to call Tom back about the invoice before Friday, he needs the numbers for his report."
+  },
+  {
+   "id": "en-25",
+   "language": "en",
+   "kind": "plain",
+   "text": "Do you think we should move the meeting to Thursday, or is Wednesday still better for everyone?",
+   "expected": "Do you think we should move the meeting to Thursday, or is Wednesday still better for everyone?"
+  },
+  {
+   "id": "en-26",
+   "language": "en",
+   "kind": "plain",
+   "text": "I just realised that the bug only happens when the phone is on cellular and the app has been in the background for a while.",
+   "expected": "I just realised that the bug only happens when the phone is on cellular and the app has been in the background for a while."
+  },
+  {
+   "id": "en-27",
+   "language": "en",
+   "kind": "plain",
+   "text": "We need to buy milk and bread on the way home tonight, otherwise breakfast will be a problem.",
+   "expected": "We need to buy milk and bread on the way home tonight, otherwise breakfast will be a problem."
+  },
+  {
+   "id": "en-28",
+   "language": "en",
+   "kind": "plain",
+   "text": "Yesterday we went to the beach with the kids, it was windy but the sun came out in the afternoon and everyone had a great time.",
+   "expected": "Yesterday we went to the beach with the kids, it was windy but the sun came out in the afternoon and everyone had a great time."
+  },
+  {
+   "id": "en-29",
+   "language": "en",
+   "kind": "plain",
+   "text": "What would happen if we turned off the cache for a day? Would the server keep up, or would the latency go through the roof?",
+   "expected": "What would happen if we turned off the cache for a day? Would the server keep up, or would the latency go through the roof?"
+  },
+  {
+   "id": "en-30",
+   "language": "en",
+   "kind": "plain",
+   "text": "It was a long, cold and rainy day, so we stayed inside and played board games until late in the evening.",
+   "expected": "It was a long, cold and rainy day, so we stayed inside and played board games until late in the evening."
+  },
+  {
+   "id": "en-31",
+   "language": "en",
+   "kind": "plain",
+   "text": "Tell Anna the train is twenty minutes late, I'll be there around eight tonight.",
+   "expected": "Tell Anna the train is twenty minutes late, I'll be there around eight tonight."
+  },
+  {
+   "id": "nl-32",
+   "language": "nl",
+   "kind": "plain",
+   "text": "Herinner me eraan dat ik morgen de vuilnisbak buiten zet, want de ophaaldienst komt vroeg.",
+   "expected": "Herinner me eraan dat ik morgen de vuilnisbak buiten zet, want de ophaaldienst komt vroeg."
+  },
+  {
+   "id": "nl-33",
+   "language": "nl",
+   "kind": "plain",
+   "text": "Zullen we zaterdag uit eten gaan of koken we liever thuis met de buren en hun kinderen?",
+   "expected": "Zullen we zaterdag uit eten gaan of koken we liever thuis met de buren en hun kinderen?"
+  },
+  {
+   "id": "nl-34",
+   "language": "nl",
+   "kind": "plain",
+   "text": "Ik merk dat de app sneller start sinds de laatste update, maar het toetsenbord laat soms nog een woord vallen.",
+   "expected": "Ik merk dat de app sneller start sinds de laatste update, maar het toetsenbord laat soms nog een woord vallen."
+  },
+  {
+   "id": "nl-35",
+   "language": "nl",
+   "kind": "plain",
+   "text": "Het was een lange, koude en natte dag, dus we zijn binnen gebleven en hebben spelletjes gespeeld.",
+   "expected": "Het was een lange, koude en natte dag, dus we zijn binnen gebleven en hebben spelletjes gespeeld."
+  }
+ ]
+}

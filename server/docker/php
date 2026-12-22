@@ -1,0 +1,3 @@
+#!/bin/sh
+# PHP is FrankenPHP's (static build): php artisan in the container.
+exec frankenphp php-cli "$@"

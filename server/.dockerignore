@@ -1,0 +1,13 @@
+**/__pycache__
+**/*.pyc
+**/.venv
+web/vendor
+web/node_modules
+web/.env
+web/database/*.sqlite
+web/storage/*
+web/bootstrap/cache/*.php
+web/public/build
+web/public/hot
+web/tests
+web/.agents

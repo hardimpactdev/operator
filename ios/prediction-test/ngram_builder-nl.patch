@@ -1,0 +1,21 @@
+diff --git a/tools/ngram_builder.py b/tools/ngram_builder.py
+index 6439043..643dea9 100644
+--- a/tools/ngram_builder.py
++++ b/tools/ngram_builder.py
+@@ -47,6 +47,7 @@ LANG_MAP = {
+     "en": "english",
+     "es": "spanish",
+     "de": "german",
++    "nl": "dutch",  # Google Books has no Dutch: OpenSubtitles + Wikimedia only
+ }
+ 
+ # Common French function words for synthetic bigram generation
+@@ -982,7 +983,7 @@ def main() -> None:
+         description="Build NGRM binary dictionaries for Dictus next-word prediction."
+     )
+     parser.add_argument(
+-        "--lang", required=True, choices=["fr", "en", "es", "de"],
++        "--lang", required=True, choices=["fr", "en", "es", "de", "nl"],
+         help="Language code (fr, en, es, or de)"
+     )
+     parser.add_argument(

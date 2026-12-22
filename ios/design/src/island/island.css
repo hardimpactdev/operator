@@ -1,0 +1,66 @@
+/* The Island simulator (?island). Sizes are iOS points (1 CSS px = 1 pt). */
+.island-page { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 24px; font-size: 13px; }
+.island-note { margin: 0; padding: 10px 12px; border-radius: 8px; background: #1a1a1d; color: #aaa; line-height: 1.45; }
+.island-note code { color: #ddd; }
+.island-error { margin: 0; color: #ff6961; }
+.island-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.island-toolbar .label { color: #888; }
+.btn { padding: 5px 10px; border-radius: 6px; background: #2a2a2e; color: #eee; font-size: 12px; }
+.btn:hover { background: #38383d; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.primary { background: #0a84ff; color: #fff; }
+.island-main { display: flex; gap: 20px; align-items: flex-start; }
+.island-stage { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 16px 24px; align-content: flex-start; }
+.island-stage figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.island-stage figcaption { font-size: 12px; color: #888; }
+.wallpaper.reference { background: radial-gradient(120% 140% at 20% 0%, #35455a 0%, #263040 45%, #161a22 100%); }
+.wallpaper { display: inline-flex; align-items: center; justify-content: center; padding: 24px 28px; border-radius: 16px;
+  background: radial-gradient(120% 140% at 20% 0%, #5a4e62 0%, #3b3741 45%, #1d1b22 100%); }
+.zoomed { transform: scale(2); transform-origin: top left; display: inline-block; }
+
+/* Dynamic Island, compact: a black pill; the bars lead, the timer trails the sensor area. */
+.di-pill { display: inline-flex; align-items: center; height: 37px; padding: 0 22px 0 12px; border-radius: 18.5px; background: #000; color: #fff; }
+.di-sensor { width: 70px; flex-shrink: 0; }
+.di-timer { width: 46px; text-align: left; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Lock screen: the activity on black, the same row as the note footer. */
+.lock-activity { border-radius: 24px; background: #000; color: #fff; }
+.lock-row { display: flex; align-items: center; }
+.lock-ctl { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: #242424; flex-shrink: 0; }
+.lock-ctl.circle { border-radius: 50%; }
+.lock-ctl.capsule { border-radius: 22px; }
+.lock-ctl.stop { background: #ff453a; }
+.lock-ctl .square { width: 11px; height: 11px; border-radius: 2px; background: #fff; }
+.lock-timer { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wave-pill { display: inline-flex; align-items: center; justify-content: center; border-radius: 22px; background: #242424; flex-shrink: 0; }
+
+.bars { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.bar { background: #fff; flex-shrink: 0; }
+
+/* Meters */
+.meters { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.meter-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: flex-end; }
+.meter, .stat { display: flex; flex-direction: column; gap: 3px; min-width: 120px; }
+.meter .label, .stat .label { color: #888; font-size: 11px; }
+.meter .track { display: block; width: 160px; height: 8px; border-radius: 4px; background: #222; overflow: hidden; }
+.meter .fill { display: block; height: 100%; background: #0a84ff; transition: width 60ms linear; }
+.meter b, .stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.strip { width: 100%; max-width: 960px; height: 120px; border-radius: 6px; background: #141416; }
+.meters .hint { margin: 0; color: #777; font-size: 11px; }
+
+/* Knobs */
+.island-knobs { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: #161618; }
+.island-knobs h3 { margin: 8px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #777; }
+.knob { display: grid; grid-template-columns: 124px 1fr 84px; align-items: center; gap: 8px; }
+.knob > span { color: #bbb; }
+.knob > b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; color: #ddd; }
+.knob input[type="range"] { width: 100%; accent-color: #0a84ff; }
+.knob select { min-width: 0; max-width: 100%; background: #2a2a2e; color: #eee; border: 0; border-radius: 5px; padding: 3px 6px; font: inherit; }
+.toggle { display: flex; align-items: center; gap: 8px; color: #bbb; }
+.toggle input { accent-color: #0a84ff; }
+
+/* Publish indicator */
+.stat.publish b { display: inline-flex; align-items: center; gap: 8px; }
+.flash { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #30d158; opacity: 0.15; }
+.preset-notes { margin: 0; padding: 0 0 0 16px; color: #888; font-size: 12px; line-height: 1.5; columns: 2; }
+.preset-notes b { color: #bbb; font-weight: 600; }

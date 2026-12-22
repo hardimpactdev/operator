@@ -1,0 +1,24 @@
+{
+  "name": "operator-keyboard-design",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host ${MOCKUP_HOST:-127.0.0.1} --port 5800 --strictPort",
+    "dev:local": "vite --host 127.0.0.1 --port 5800 --strictPort",
+    "shot": "node tools/screenshot.mjs"
+  },
+  "dependencies": {
+    "emojibase-data": "^17.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}

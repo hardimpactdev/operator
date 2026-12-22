@@ -1,0 +1,34 @@
+# docker compose up -d --build   (first start downloads about 14 GB of models into the models volume)
+# The first web UI user: docker exec operator-server artisan app:user you@example.com (prints a password)
+# A client token for Operator: docker exec operator-server python -m operator_server --create-client "My Mac" --kind operator
+name: operator-server
+services:
+  operator-server:
+    build: .
+    image: operator-server:local
+    container_name: operator-server
+    restart: unless-stopped
+    ports:
+      # Publish only on addresses Operator reaches (LAN, VPN); the token is sent without TLS.
+      - "${OPERATOR_SERVER_BIND:-127.0.0.1}:12330:12330"
+      # OpenAI-compatible transcription for other apps (Diction): server/README.md.
+      - "${OPERATOR_SERVER_BIND:-127.0.0.1}:12331:12331"
+      # The web UI (sign in, clients): server/README.md "Web UI".
+      - "${OPERATOR_SERVER_BIND:-127.0.0.1}:12332:12332"
+    environment:
+      OPERATOR_SERVER_NAME: "${OPERATOR_SERVER_NAME:-}"
+    volumes:
+      - models:/models
+      - data:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+volumes:
+  models:
+    name: operator-server-models
+  data:
+    name: operator-server-data

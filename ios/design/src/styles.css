@@ -1,0 +1,495 @@
+/* Sizes are iOS points (1 CSS px = 1 pt). Colors approximate iOS 26 keyboards. */
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  --screen: #000;
+  --text: #fff;
+  --text-2: rgba(235, 235, 245, 0.6);
+  --kb-bg: rgba(30, 30, 32, 0.9);
+  --key: rgba(255, 255, 255, 0.18);
+  --key-dim: rgba(255, 255, 255, 0.1);
+  --key-shadow: rgba(0, 0, 0, 0.35);
+  --live: #f5f5f7;
+  --live-text: #1d1d1f;
+  --rec: #ff453a;
+  --bubble-them: #26252a;
+  --bubble-me: #0a84ff;
+  --field-border: rgba(255, 255, 255, 0.18);
+}
+[data-theme="light"] {
+  --screen: #fff;
+  --text: #000;
+  --text-2: rgba(60, 60, 67, 0.6);
+  --kb-bg: rgba(211, 213, 219, 0.92);
+  --key: #fff;
+  --key-dim: rgba(255, 255, 255, 0.5);
+  --key-shadow: rgba(0, 0, 0, 0.28);
+  --live: #1d1d1f;
+  --live-text: #f5f5f7;
+  --rec: #ff3b30;
+  --bubble-them: #e9e9eb;
+  --field-border: rgba(60, 60, 67, 0.25);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body { background: #0e0e10; color: #e5e5e7; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+
+/* Stage around the phone (not part of the design) */
+.stage { display: flex; flex-direction: column; height: 100%; }
+.controls { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border-bottom: 1px solid #222; font-size: 13px; flex-shrink: 0; }
+.controls .hint { color: #888; }
+.controls .spacer { flex: 1; }
+.segmented { display: inline-flex; background: #1c1c1f; border-radius: 7px; padding: 2px; }
+.segmented button { padding: 4px 10px; border-radius: 5px; font-size: 12px; color: #999; }
+.segmented button[data-active="true"] { background: #3a3a3e; color: #fff; }
+.fit { flex: 1; min-height: 0; display: flex; justify-content: center; padding-top: 12px; overflow: hidden; }
+.grid { flex: 1; overflow: auto; display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; align-content: flex-start; justify-content: center; }
+.grid figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.grid .mini { width: calc(464px * 0.5); height: calc(980px * 0.5); }
+.grid .mini > .phone { transform: scale(0.5); transform-origin: top left; }
+.grid figcaption { font-size: 12px; color: #999; }
+
+/* Phone (stand-in for iOS) */
+.phone { width: 464px; height: 980px; padding: 12px; border-radius: 68px; background: #2a2a2d; box-shadow: inset 0 0 0 2px #3c3c40, 0 20px 60px rgba(0, 0, 0, 0.5); }
+.screen { position: relative; width: 440px; height: 956px; border-radius: 56px; overflow: hidden; background: var(--screen); color: var(--text); display: flex; flex-direction: column; }
+.status-bar { height: 54px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 6px 34px 0 50px; font-weight: 600; font-size: 17px; }
+.status-bar .icons { display: flex; align-items: center; gap: 7px; }
+.island { position: absolute; left: 50%; top: 11px; width: 126px; height: 37px; margin-left: -63px; border-radius: 19px; background: #000; }
+.mic-dot { position: absolute; right: 14px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: #ff9f0a; }
+.battery { width: 27px; height: 13px; border-radius: 4px; border: 1px solid currentColor; opacity: 0.9; padding: 1.5px; }
+.battery span { display: block; width: 75%; height: 100%; border-radius: 2px; background: currentColor; }
+.app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app-nav { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 0.5px solid var(--field-border); }
+.app-nav .back { font-size: 34px; color: var(--bubble-me); line-height: 1; width: 24px; }
+.app-nav .contact { display: flex; flex-direction: column; align-items: center; font-size: 11px; gap: 2px; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(#a5a5ab, #85858b); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 600; }
+.thread { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 12px 16px; font-size: 17px; line-height: 22px; }
+.bubble { max-width: 75%; padding: 7px 13px; border-radius: 19px; }
+.bubble.them { align-self: flex-start; background: var(--bubble-them); }
+.bubble.me { align-self: flex-end; background: var(--bubble-me); color: #fff; }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 6px 12px 8px; }
+.field { flex: 1; min-height: 36px; border-radius: 18px; border: 1px solid var(--field-border); padding: 7px 14px; font-size: 17px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.field .placeholder { color: var(--text-2); }
+.caret { display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--bubble-me); animation: blink 1s steps(1) infinite; }
+.send { width: 32px; height: 32px; border-radius: 50%; background: var(--bubble-me); color: #fff; display: grid; place-items: center; margin-bottom: 2px; }
+@keyframes blink { 50% { opacity: 0; } }
+.system-strip { height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; background: var(--kb-bg); color: var(--text-2); }
+.home-indicator { height: 26px; flex-shrink: 0; background: var(--kb-bg); position: relative; }
+.home-indicator::after { content: ""; position: absolute; left: 50%; bottom: 8px; width: 150px; height: 5px; margin-left: -75px; border-radius: 3px; background: var(--text); }
+
+/* The keyboard: the design */
+.kb { height: 226px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--kb-bg); backdrop-filter: blur(30px) saturate(1.6); padding: 0 6px; }
+.kb-top { height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; }
+.kb-status { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 0; }
+.kb[data-state="recording"] .kb-status { color: var(--text); font-weight: 500; }
+.kb[data-state="error"] .kb-status { color: var(--rec); }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rec); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.kb-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.chip { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--key-dim); display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 500; }
+.chip:disabled { opacity: 0.6; cursor: default; }
+
+.kb-center { flex: 1; display: grid; place-items: center; }
+.pill { height: 68px; width: 236px; border-radius: 34px; background: var(--key); box-shadow: 0 1px 0 var(--key-shadow); display: flex; align-items: center; justify-content: center; gap: 14px; transition: width 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1), background-color 0.2s; }
+.pill[data-phase="recording"], .pill[data-phase="processing"] { width: 316px; background: var(--live); color: var(--live-text); }
+.pill:disabled { cursor: default; }
+.pill-icon { display: grid; place-items: center; width: 22px; }
+.pill[data-phase="processing"] .pill-icon { opacity: 0.35; }
+.bars { display: flex; align-items: center; gap: 2px; height: 30px; }
+.bars span { --s: 0.0847; flex: 0 0 2.5px; width: 2.5px; height: 29.5px; border-radius: 1.25px / calc(1.25px / var(--s)); transform: scaleY(var(--s)); background: currentColor; }
+
+.kb-keys { height: 46px; margin-bottom: 8px; display: flex; gap: 6px; }
+.key { height: 46px; border-radius: 9px; background: var(--key); box-shadow: 0 1px 0 var(--key-shadow); display: grid; place-items: center; font-size: 17px; }
+.key.narrow { width: 44px; font-size: 22px; line-height: 1; padding-bottom: 6px; }
+.key.wide { flex: 1; font-size: 16px; }
+.key.dim { width: 58px; background: var(--key-dim); }
+.key:active, .chip:active { filter: brightness(1.4); }
+[data-theme="light"] .key:active { filter: brightness(0.85); }
+
+/* Round 2: full keyboard, soft dark keys, waveform space bar */
+:root { --teal: #5fd4bf; --orange: #ff8a3d; --kb2-bg: #18181a; --k2: #404044; --k2-text: #f2f2f4; --k2-hint: rgba(235, 235, 245, 0.38); --k2-delete: #b8321f; --k2-edge: rgba(255, 255, 255, 0.1); --k2-shadow: rgba(0, 0, 0, 0.35); }
+[data-theme="light"] { --kb2-bg: #d4d6dc; --k2: #fbfbfc; --k2-text: #111; --k2-hint: rgba(60, 60, 67, 0.4); --k2-delete: #d6402a; --k2-edge: rgba(255, 255, 255, 0.6); --k2-shadow: rgba(0, 0, 0, 0.13); --teal: #1fae96; --orange: #f0701f; }
+.kb2 { height: 284px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--kb2-bg); padding: 0 5px 8px; color: var(--k2-text); }
+.kb2 ~ .system-strip, .kb2 ~ .home-indicator { background: var(--kb2-bg); }
+.kb2-top { height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 0 10px; }
+.suggestions { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); font-size: 18px; letter-spacing: -0.2px; }
+.suggestions span { text-align: center; position: relative; color: var(--k2-text); opacity: 0.92; }
+.suggestions span + span::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 1px; background: var(--k2-hint); opacity: 0.6; }
+.suggestions .typed { opacity: 0.75; }
+.kb2-status { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--k2-hint); font-variant-numeric: tabular-nums; }
+.kb2-status.live { color: var(--k2-text); }
+.kb2-status.error { color: var(--k2-delete); }
+.kb2-actions { display: flex; align-items: center; gap: 8px; }
+.chip2 { height: 32px; padding: 0 12px; border-radius: 10px; background: var(--k2); box-shadow: inset 0 1px 0 var(--k2-edge), 0 1px 2px var(--k2-shadow); display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.chip2:disabled { opacity: 0.6; }
+.operator-knob { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--k2-text); background: radial-gradient(circle at 35% 30%, #3a3a3e, #1f1f22 70%); box-shadow: inset 0 1px 0 var(--k2-edge), 0 2px 5px var(--k2-shadow), 0 0 0 1px rgba(0, 0, 0, 0.35); position: relative; }
+[data-theme="light"] .operator-knob { background: radial-gradient(circle at 35% 30%, #fff, #e6e7ea 70%); }
+.operator-knob::after { content: ""; position: absolute; left: 7px; bottom: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 6px var(--teal); }
+.operator-knob[data-on="true"]::after { background: var(--orange); box-shadow: 0 0 6px var(--orange); }
+.kb2-rows { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+.row { display: flex; gap: 6px; height: 48px; }
+.row.inset { padding: 0 20px; }
+.k2 { flex: 1; min-width: 0; height: 48px; border-radius: 7px; background: var(--k2); box-shadow: inset 0 1px 0 var(--k2-edge), 0 2px 3px var(--k2-shadow); display: grid; place-items: center; position: relative; font-size: 23px; font-weight: 400; color: var(--k2-text); transition: filter 0.1s; }
+.k2:active { filter: brightness(1.35); }
+[data-theme="light"] .k2:active { filter: brightness(0.88); }
+.k2 .hint { position: absolute; top: 2.5px; right: 4.5px; font-size: 10px; color: var(--k2-hint); }
+.k2.fn { font-size: 16px; }
+.k2.wide-1 { flex: 1.45; }
+.k2.fn[data-active="true"] { background: var(--k2-text); color: var(--kb2-bg); }
+.k2.delete { background: var(--k2-delete); color: #fff; }
+.k2.return { flex: 1.9; }
+.k2.space { flex: 5.2; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; gap: 12px; }
+.k2.space.live { justify-content: center; background: color-mix(in oklab, var(--k2) 80%, #000); }
+.space-label { font-size: 16px; color: var(--k2-hint); }
+.controls strong, .segmented button { white-space: nowrap; }
+@media (max-width: 760px) { .controls .hint { display: none; } .controls { gap: 8px; } }
+/* Center each glyph's ink in its key: lowercase letters sit low in the line box, so lift them
+   (by half the gap between cap height and x-height); capitals a little less. */
+.k2.letter { padding-bottom: 6px; }
+.k2.letter[data-upper="true"] { padding-bottom: 2px; }
+.k2.fn { padding-bottom: 1px; }
+/* Dictation key and the space bar trackpad */
+.k2.space { flex: 4; }
+.k2.mic { flex: 1.15; }
+.k2.mic[data-on="true"] { background: var(--orange); color: #fff; }
+.kb2 .k2, .kb2 .hint { transition: color 0.15s, background-color 0.15s, box-shadow 0.15s, filter 0.1s; }
+.kb2[data-trackpad="true"] .k2 { color: transparent; box-shadow: none; background: color-mix(in oklab, var(--k2) 55%, var(--kb2-bg)); }
+.kb2[data-trackpad="true"] .k2 svg, .kb2[data-trackpad="true"] .hint, .kb2[data-trackpad="true"] .k2.delete { opacity: 0; }
+.kb2[data-trackpad="true"] .k2.delete { background: color-mix(in oklab, var(--k2) 55%, var(--kb2-bg)); opacity: 1; }
+.kb2[data-trackpad="true"] .k2.space { background: color-mix(in oklab, var(--k2) 55%, var(--kb2-bg)); }
+/* The keyboard sheet, as on iOS 26: translucent glass with rounded top corners and a light
+   top edge; it overlaps the app a little, so the corners show the app behind. */
+:root { --sheet: rgba(36, 36, 40, 0.72); --sheet-edge: rgba(255, 255, 255, 0.22); --sheet-glow: rgba(255, 255, 255, 0.06); }
+[data-theme="light"] { --sheet: rgba(222, 224, 230, 0.72); --sheet-edge: rgba(255, 255, 255, 0.95); --sheet-glow: rgba(255, 255, 255, 0.45); }
+.app { padding-bottom: 28px; }
+.sheet { flex-shrink: 0; position: relative; z-index: 1; margin-top: -28px; padding-top: 6px; border-radius: 30px 30px 0 0;
+  background: linear-gradient(var(--sheet-glow), transparent 48px), var(--sheet);
+  backdrop-filter: blur(28px) saturate(1.8); -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: inset 0 1px 0 var(--sheet-edge), inset 1px 0 0 color-mix(in srgb, var(--sheet-edge) 35%, transparent), inset -1px 0 0 color-mix(in srgb, var(--sheet-edge) 35%, transparent), 0 -8px 24px rgba(0, 0, 0, 0.25); }
+.sheet .kb, .sheet .kb2, .sheet .system-strip, .sheet .home-indicator { background: transparent; backdrop-filter: none; }
+.k2.space.live { padding: 0 12px; overflow: hidden; }
+.kb2[data-trackpad="true"] .space-label { opacity: 0; }
+/* No top bar (round 2): the keys start at the sheet's top. */
+.kb2 { height: 238px; padding-top: 8px; }
+.server-dot { position: absolute; top: 5.9px; right: 5.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--teal); }
+.server-dot[data-status="error"] { background: var(--k2-delete); }
+.k2.mic[data-on="true"] .server-dot { background: #fff; box-shadow: 0 0 6px rgba(255, 255, 255, 0.8); }
+.kb2[data-trackpad="true"] .server-dot { opacity: 0; }
+/* More room above the keys (round 2). */
+.kb2 { height: 252px; padding-top: 22px; }
+/* Bottom row on row 3's grid: 123 and return as wide as shift and delete, `.` and the mic key as
+   wide as a letter (the mic key sits exactly under m); space takes the rest. Row 3 is 9.9 key
+   units over 8 gaps of 6 pt. */
+.row.bottom { --unit: calc((100% - 48px) / 9.9); position: relative; }
+.row.bottom .k2 { flex: none; width: var(--unit); }
+.row.bottom .k2.wide-1, .row.bottom .k2.return { width: calc(var(--unit) * 1.45); }
+.row.bottom .k2.space { flex: 1; width: auto; }
+/* Rows 6 pt apart, the same as the keys within a row (round 2). */
+.kb2-rows { flex: none; justify-content: flex-start; gap: 6px; }
+.kb2 { height: 240px; }
+/* Strip above the keys (round 2): suggestions, recording status, actions after a dictation. */
+.kb2 { height: 270px; padding-top: 4px; }
+.strip { height: 44px; margin: 0 2px 6px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; }
+.suggestion { flex: 1; height: 36px; font-size: 17px; color: var(--k2-text); opacity: 0.85; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; }
+.suggestion.best { opacity: 1; font-weight: 500; }
+.suggestion + .suggestion::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: var(--k2-hint); opacity: 0.5; }
+.suggestion:disabled { cursor: default; }
+.strip-status { display: flex; align-items: center; gap: 7px; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--k2-text); }
+.kb2[data-state="writing"] .strip-status .rec-dot { background: var(--teal); }
+.strip-action { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 10px; font-size: 15px; color: var(--k2-text); }
+.strip-action:active { background: var(--k2); }
+.strip-action:disabled { opacity: 0.6; }
+.strip.actions { justify-content: center; gap: 18px; }
+.strip .divider { width: 1px; height: 18px; background: var(--k2-hint); opacity: 0.5; }
+/* Suggestions centred between the sheet's top edge and the first key row. */
+.kb2 { height: 266px; padding-top: 0; }
+.k2.space { justify-content: center; }
+/* "space" keeps its smaller size; lifted like the lowercase letters (scaled to 16 pt, measured) so its ink
+   sits in the key's vertical middle. */
+.space-label { line-height: 1; padding-bottom: 1px; }
+/* Trying "SPACE": small caps-style label with letter spacing. */
+.space-label { text-transform: uppercase; font-size: 13px; font-weight: 500; letter-spacing: 0.14em; padding: 0 0 0 0.14em; }
+.space-label { letter-spacing: 0.36em; padding-left: 0.36em; }
+.space-label { padding-bottom: 0; transform: translateY(-0.375px); }  /* measured: ink centred in the 48 pt key */
+/* The space bar's label names the language (SPATIE / SPACE) and fades in when it changes. */
+.space-label { animation: space-in 0.25s ease-out; }
+@keyframes space-in { from { opacity: 0; } }
+/* Recording waveform in the space bar: exactly the Mac overlay's bars (mac/src/overlay/overlay.css). */
+.voice-bars { display: flex; align-items: center; gap: 2.5px; height: 30px; width: 92.5px; }
+.voice-bars span { --s: 0.0847; flex: 0 0 2.5px; width: 2.5px; height: 29.5px; border-radius: 1.25px / calc(1.25px / var(--s)); transform: scaleY(var(--s)); background: var(--k2-text); }
+.k2.space.live { justify-content: center; }
+/* The waveform fills the space bar inside 16 pt of padding. */
+.k2.space.live { padding: 0 16px; }
+.voice-bars { flex: 1; width: auto; justify-content: center; min-width: 0; }
+/* Handle and minimal mode (2026-10-04). The handle band (17 pt) sits above the suggestion strip:
+   the keyboard grows by that much, which is the strip iOS leaves after a globe switch. */
+.kb2 { height: 283px; }
+.handle { height: 17px; flex-shrink: 0; display: grid; place-items: start center; width: 100%; padding-top: 7px; }
+.handle span { width: 36px; height: 5px; border-radius: 3px; background: var(--k2-text); opacity: 0.25; }
+.kb2[data-minimal="true"] { height: 151px; padding-top: 0; }
+.dictation-bar { position: relative; margin: 8px 0 10px; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: var(--k2); box-shadow: inset 0 1px 0 var(--k2-edge), 0 2px 3px var(--k2-shadow); color: var(--k2-text); font-size: 17px; padding: 0 22px; }
+.dictation-bar[data-on="true"] { background: #ff453a; color: #fff; }
+.dictation-bar .server-dot { top: 10px; right: 18px; }
+.dictation-bar .voice-bars { flex: 1; }
+.minimal-row .k2 { flex: none; width: 52px; }
+.row.bottom.minimal-row .k2.space { flex: 1; width: auto; }
+.minimal-row .k2.return { width: 64px; }
+.dictation-bar .server-dot { top: 50%; right: 20px; transform: translateY(-50%); }
+/* Handle spec (2026-10-04): the top of each mode at native metrics, with distances. */
+.spec { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.spec-controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; justify-content: center; font-size: 13px; }
+.spec-slider { display: flex; flex-direction: column; gap: 4px; }
+.spec-slider small { opacity: 0.5; }
+.spec-check { display: flex; gap: 6px; align-items: center; }
+.spec-modes { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+.spec-modes figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.spec-modes figcaption { font-size: 13px; opacity: 0.8; }
+.spec-top { position: relative; width: 440px; overflow: hidden; border-radius: 30px 30px 0 0; color: var(--k2-text);
+  background: linear-gradient(var(--sheet-glow), transparent 48px), var(--sheet), var(--kb2-bg); box-shadow: inset 0 1px 0 var(--sheet-edge); }
+.spec-top > * { position: absolute; }
+.spec-margin { left: 0; right: 0; top: 0; background: repeating-linear-gradient(135deg, rgba(255, 159, 10, 0.18) 0 6px, transparent 6px 12px); }
+.spec-margin span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 10px; color: #ff9f0a; }
+.spec-touch { left: 0; right: 0; outline: 1px dashed rgba(95, 212, 191, 0.7); outline-offset: -1px; background: rgba(95, 212, 191, 0.07); }
+.spec-capsule { width: 36px; height: 5px; border-radius: 3px; background: var(--k2-text); opacity: 0.25; }
+.spec-words { left: 5px; right: 5px; height: 22px; display: flex; align-items: center; font-size: 17px; }
+.spec-words span { flex: 1; text-align: center; }
+.spec-words i { width: 1px; height: 24px; background: var(--k2-text); opacity: 0.08; }
+.spec-key { height: 48px; border-radius: 9px; background: var(--k2); display: grid; place-items: center; font-size: 23px; padding-bottom: 6px; box-shadow: inset 0 1px 0 var(--k2-edge); }
+.spec-bar { border-radius: 26px; background: var(--k2); display: flex; align-items: center; justify-content: center; font-size: 17px; }
+.spec-bar .server-dot { top: 50%; right: 20px; transform: translateY(-50%); }
+.spec-dim { width: 1px; background: #ff375f; }
+.spec-dim::before, .spec-dim::after { content: ""; position: absolute; left: -4px; width: 9px; height: 1px; background: #ff375f; }
+.spec-dim::before { top: 0; } .spec-dim::after { bottom: 0; }
+.spec-dim em { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); font: 600 10px/1 ui-monospace, monospace; font-style: normal; color: #ff375f; white-space: nowrap; background: rgba(0, 0, 0, 0.55); padding: 2px 3px; border-radius: 3px; }
+.spec-dim.right em { left: auto; right: 6px; }
+.spec-mid { left: 0; right: 0; height: 0; border-top: 1px dotted rgba(255, 55, 95, 0.4); }
+.spec-warn { left: 0; right: 0; background: rgba(255, 55, 95, 0.25); }
+/* The dictation key turns Apple's recording red while recording. */
+.k2.mic[data-on="true"], .dictation-bar[data-on="true"] { background: #ff453a; }
+[data-theme="light"] .k2.mic[data-on="true"], [data-theme="light"] .dictation-bar[data-on="true"] { background: #ff3b30; }
+/* Delete is grey like the other keys. */
+.k2.delete { background: var(--k2); color: var(--k2-text); }
+/* Live text while recording: one line in the strip, centred while it fits; longer, the newest
+   words stay at the right and older ones leave at the left behind a fade. */
+.strip.live-text { justify-content: center; padding: 0 12px; }
+.live-window { max-width: 100%; display: flex; justify-content: flex-end; overflow: hidden; }
+.live-window[data-long="true"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px); mask-image: linear-gradient(to right, transparent, #000 40px); }
+.live-window span { flex-shrink: 0; white-space: nowrap; font-size: 17px; color: var(--k2-text); opacity: 0.85; }
+.kb2[data-state="writing"] .live-window span { opacity: 0.5; }
+/* No server dot on the stop button while recording. */
+.k2.mic[data-on="true"] .server-dot, .dictation-bar[data-on="true"] .server-dot { display: none; }
+/* Offline notice: a pill over the strip for 3 s after a tap on the dictation key while the server
+   cannot be reached (also over minimal mode's bar area). */
+.kb2 { position: relative; }
+.offline-notice { position: absolute; z-index: 2; left: 50%; top: 22px; transform: translateX(-50%); height: 34px; padding: 0 14px;
+  display: flex; align-items: center; gap: 8px; white-space: nowrap; border-radius: 17px; font-size: 15px;
+  background: var(--k2); color: var(--k2-text); box-shadow: inset 0 1px 0 var(--k2-edge), 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: notice-in 0.1s ease-out; }
+.offline-notice svg { color: #ff453a; }
+@keyframes notice-in { from { opacity: 0; transform: translate(-50%, -4px); } }
+.kb2[data-minimal="true"] .offline-notice { top: 34px; }
+.kb2[data-notice="true"] .strip > * { visibility: hidden; }  /* the notice replaces the suggestions */
+/* Recording strip variants (2026-10-04). */
+.rec-strip { justify-content: center; }
+.rec-strip.controls { justify-content: space-between; }
+.rec-strip .strip-status { color: var(--k2-text); }
+.rec-strip .rec-dot { background: #ff453a; }
+.kb2[data-state="writing"] .rec-strip .rec-dot { background: var(--teal); animation: none; }
+.rec-hint { font-size: 15px; color: var(--k2-hint); }
+@media (max-width: 1200px) { .controls .hint { display: none; } }
+/* Minimal mode with the strip: the same strip as the full keyboard above the
+   bar; while recording the bar is grey with the waveform and a red stop button at its end, as the
+   full keyboard's space bar and stop key. */
+.kb2[data-minimal="true"] { height: 185px; }
+.kb2[data-minimal="true"] .dictation-bar { margin: 0 0 10px; }
+.dictation-bar[data-live="true"] { background: color-mix(in oklab, var(--k2) 80%, #000); padding: 0 6px 0 22px; }
+.bar-stop { flex: none; width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: #ff453a; color: #fff; }
+[data-theme="light"] .bar-stop { background: #ff3b30; }
+.strip-status[data-paused="true"] .rec-dot { animation: none; background: var(--k2-hint); }
+.kb2[data-minimal="true"] .offline-notice { top: 22px; }
+/* Minimal mode while recording: delete is Stop (red), return is Stop and send. */
+.minimal-row .k2.stop-key { background: #ff453a; color: #fff; }
+[data-theme="light"] .minimal-row .k2.stop-key { background: #ff3b30; }
+.dictation-bar[data-live="true"] { padding: 0 22px; }
+/* No divider under the strip. */
+.kb2 .strip { border-bottom: 0; }
+/* Inverted waveform while recording: a light bar with dark voice lines, in the space bar
+   and in minimal mode's dictation bar. */
+.k2.space.live, .dictation-bar[data-live="true"] { background: var(--k2-text); }
+.k2.space.live .voice-bars span, .dictation-bar[data-live="true"] .voice-bars span { background: var(--kb2-bg); }
+/* Minimal mode, controls inside the bar (default): the original height, no strip. */
+.kb2[data-minimal="true"]:not([data-min-strip="true"]) { height: 151px; }
+.kb2[data-minimal="true"]:not([data-min-strip="true"]) .dictation-bar { margin: 8px 0 10px; }
+.dictation-bar.with-controls { padding: 0 6px; gap: 6px; justify-content: flex-start; color: var(--kb2-bg); }
+.bar-icon { flex: none; width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--kb2-bg);
+  background: color-mix(in oklab, var(--kb2-bg) 10%, transparent); }
+.bar-time { flex: none; min-width: 40px; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--kb2-bg); }
+.bar-time[data-paused="true"] { opacity: 0.5; }
+.bar-wave { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; }
+.bar-wave .voice-bars { flex: 1; }
+.bar-wave .voice-bars span { background: var(--kb2-bg); }
+/* Minimal recording bar: Cancel + timer on the left and the Pause pill on the right are equally
+   wide (96 pt), so the waveform is centred in the bar. */
+.bar-side { flex: none; width: 96px; display: flex; align-items: center; gap: 6px; }
+.bar-time { min-width: 0; flex: 1; text-align: center; }
+.bar-icon.bar-pause { width: 96px; border-radius: 20px; }
+.bar-icon.bar-pause { justify-content: center; }
+/* Minimal row: . ? delete (Stop) and return (Stop and send) equally wide; space takes the rest. */
+.row.bottom.minimal-row .k2, .row.bottom.minimal-row .k2.return { flex: none; width: 48px; }  /* square: as wide as the keys are high */
+.row.bottom.minimal-row .k2.space { flex: 1; width: auto; }
+/* Equal room around the waveform: 16 pt to the timer on the left and to the Pause pill on
+   the right; both sides 78 pt (Cancel 40 + 6 + the timer's 32), so the waveform stays centred. */
+.bar-side { width: 78px; }
+.bar-icon.bar-pause { width: 78px; }
+.bar-time { text-align: left; }
+.bar-wave { margin: 0 10px; }
+/* The handle 17 pt below the sheet edge (2026-10-04, built): as far as iOS's band reaches. Minimal
+   mode's bar 10 pt below it. */
+.handle { padding-top: 17px; height: 17px; overflow: visible; }
+.kb2[data-minimal="true"]:not([data-min-strip="true"]) { height: 158px; }
+.kb2[data-minimal="true"]:not([data-min-strip="true"]) .dictation-bar { margin: 15px 0 10px; }
+/* Synced with the phone (2026-10-05, KeyboardMetrics after 0626d7f): the handle 17 pt below the
+   sheet edge and content 17 pt below the handle (the sheet itself pads 6 pt). */
+.handle { padding-top: 11px; height: 16px; }
+/* Keys 50.5 pt below the sheet edge, the words' row centred 45 pt below it, as on the phone. */
+.kb2:not([data-minimal="true"]) .strip { height: 39.5px; padding-top: 7px; }
+.kb2[data-minimal="true"]:not([data-min-strip="true"]) .dictation-bar { margin-top: 17px; }
+/* 8 pt below the last row: full 285.5 pt, minimal 157 pt from the sheet edge. */
+.kb2:not([data-minimal="true"]) { height: 279.5px; }
+/* Full keyboard: the record bar is the bottom row. Submit is the return key's
+   width, inset from the bar edge. The two side groups match, so the waveform stays centred and
+   the timer keeps its place. Cancel grows into the space before the timer until that gap matches
+   the gap from the timer to the waveform. */
+.row.bottom .dictation-bar.with-controls { flex: 1; width: auto; height: 48px; margin: 0; padding: 2px; gap: 0; border-radius: 7px; container-type: inline-size; }
+.row.bottom .bar-side,
+.row.bottom .bar-actions { flex: none; width: calc(44px + 4px + (100cqi - 48px) / 9.9 * 1.45); display: flex; align-items: center; gap: 4px; }
+.row.bottom .bar-actions { justify-content: flex-end; }
+.row.bottom .bar-time { flex: none; margin-left: 0; min-width: 0; text-align: right; }
+.row.bottom .bar-side { gap: 10px; }
+.row.bottom .bar-side > .bar-icon { flex: 1; width: auto; min-width: 44px; }
+.row.bottom .bar-wave { flex: 1; margin: 0 10px; }
+.row.bottom .bar-key,
+.row.bottom .dictation-bar .bar-icon { width: 44px; height: 44px; border-radius: 7px; display: grid; place-items: center;
+  background: color-mix(in oklab, var(--kb2-bg) 10%, transparent); color: var(--kb2-bg); box-shadow: none; }
+.row.bottom .bar-key.submit { position: relative; width: calc((100cqi - 48px) / 9.9 * 1.45); height: 44px; }
+.row.bottom .bar-key:disabled,
+.row.bottom .dictation-bar .bar-icon:disabled { opacity: 0.45; }
+/* Slide down on return: the same five keys become the recording keys.
+   Widths ease over 200 ms (and track the finger while it is down). Colours ease over 100 ms.
+   Stopping eases the widths and the marks back. */
+/* The clock stays on the emoji key, so Cancel stays as wide as Shift and Stop stays on return. */
+.row.bottom { --rec-pause: var(--unit); --rec-stop: calc(var(--unit) * 1.45); --rec-time: var(--unit);
+  --rec-cancel: calc(var(--rec-pause) + var(--rec-stop) - var(--rec-time)); }
+.row.bottom[data-dictate-phase],
+.row.bottom[data-recording="true"] { overflow: hidden; }
+.bottom-idle { position: relative; display: flex; flex: 1; gap: 6px; min-width: 0; }
+.bottom-idle .key-ink { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.bottom-idle .key-ink.rec { opacity: 0; }
+.row.bottom[data-dictate-phase] .bottom-idle .k2,
+.row.bottom[data-recording="true"] .bottom-idle .k2 {
+  background: color-mix(in oklab, var(--k2-text) calc(var(--dictate) * 100%), var(--k2));
+  color: color-mix(in oklab, var(--kb2-bg) calc(var(--dictate) * 100%), var(--k2-text));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--k2-edge) calc((1 - var(--dictate)) * 100%), transparent),
+    0 2px 3px color-mix(in oklab, var(--k2-shadow) calc((1 - var(--dictate)) * 100%), transparent);
+  transition: width 200ms ease-out, background-color 100ms ease-out, color 100ms ease-out, box-shadow 100ms ease-out, filter 100ms;
+}
+.row.bottom[data-dictate-phase] .bottom-idle .slot-cancel,
+.row.bottom[data-recording="true"] .bottom-idle .slot-cancel {
+  width: calc(var(--unit) * 1.45 * (1 - var(--dictate)) + var(--rec-cancel) * var(--dictate));
+}
+.row.bottom[data-dictate-phase] .bottom-idle .k2.slot-stop,
+.row.bottom[data-recording="true"] .bottom-idle .k2.slot-stop {
+  background: color-mix(in oklab, var(--rec) calc(var(--dictate) * 100%), var(--k2));
+  color: color-mix(in oklab, #fff calc(var(--dictate) * 100%), var(--k2-text));
+}
+.row.bottom[data-dictate-phase] .bottom-idle .key-ink.idle,
+.row.bottom[data-recording="true"] .bottom-idle .key-ink.idle {
+  transform: translateY(calc(var(--dictate) * 22px));
+  opacity: calc(1 - var(--dictate));
+}
+.row.bottom[data-dictate-phase] .bottom-idle .key-ink.rec,
+.row.bottom[data-recording="true"] .bottom-idle .key-ink.rec {
+  transform: translateY(calc((1 - var(--dictate)) * -36px));
+  opacity: var(--dictate);
+}
+.row.bottom[data-dictate-phase] .bottom-idle .key-ink,
+.row.bottom[data-recording="true"] .bottom-idle .key-ink {
+  transition: transform 200ms ease-out, opacity 200ms ease-out;
+}
+.row.bottom[data-dictate-phase="scrub"] .bottom-idle .k2 {
+  transition: background-color 100ms ease-out, color 100ms ease-out, box-shadow 100ms ease-out, filter 100ms;
+}
+.row.bottom[data-dictate-phase="scrub"] .bottom-idle .key-ink { transition: none; }
+.slot-time .key-ink.rec { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; font-weight: 500; }
+.mic-mark { position: relative; display: grid; place-items: center; width: 16px; height: 16px; }
+.mic-mark[data-muted="true"]::after { content: ""; position: absolute; width: 18px; height: 1.6px; border-radius: 1px; background: currentColor; transform: rotate(-45deg); }
+.slot-wave .key-ink.rec { display: flex; align-items: center; }
+.slot-wave .key-ink.rec .voice-bars { flex: 1; height: 30px; margin: 0 12px; }
+.bottom-idle .slot-wave .voice-bars span { background: currentColor; }
+.kb2[data-trackpad="true"] .bottom-idle .k2 {
+  color: transparent; box-shadow: none;
+  background: color-mix(in oklab, var(--k2) 55%, var(--kb2-bg));
+}
+.row.bottom[data-recording="true"] .bottom-idle .k2:active { filter: brightness(0.92); }
+[data-theme="light"] .row.bottom[data-recording="true"] .bottom-idle .k2:active { filter: brightness(1.12); }
+/* Minimal: no dictate bar. The handle and the full keyboard's bottom row.
+   The keys sit as far below the handle as the handle sits below the sheet edge (17 pt). */
+.kb2[data-minimal="true"],
+.kb2[data-minimal="true"]:not([data-min-strip="true"]) { height: auto; }
+.kb2[data-minimal="true"] > .kb2-rows { margin-top: 17px; }
+/* Emoji: the key at the front of the a–s–d row, so that row sits on row 1's
+   grid (ten keys). `emoji=bottom|period|strip` tries other places. The emoji view takes the key
+   rows' place (210 pt): sections that scroll sideways, each with a label, over a bar with ABC,
+   the categories and delete. */
+.emoji-key { color: var(--k2-text); }
+.emoji-panel { height: 210px; flex: none; display: flex; flex-direction: column; margin: 0 -5px; }
+.emoji-scroll { flex: 1; display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 0 9px; scrollbar-width: none; overscroll-behavior: contain; }
+.emoji-scroll::-webkit-scrollbar { display: none; }
+.emoji-section { flex: none; display: flex; flex-direction: column; }
+.emoji-section h4 { margin: 0; box-sizing: border-box; height: 20px; padding: 1px 0 0 5px; line-height: 13px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--k2-hint); white-space: nowrap; position: sticky; left: 0; align-self: flex-start; }
+.emoji-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, 37px); grid-auto-columns: 44px; }
+.emoji-grid button { font-size: 30px; line-height: 1; display: grid; place-items: center; border-radius: 8px; }
+.emoji-grid button:active { background: var(--k2); }
+.emoji-bar { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 5px; }
+.emoji-abc, .emoji-delete { flex: none; width: 52px; height: 34px; border-radius: 7px; background: var(--k2); box-shadow: inset 0 1px 0 var(--k2-edge), 0 2px 3px var(--k2-shadow); color: var(--k2-text); display: grid; place-items: center; font-size: 15px; font-weight: 500; }
+.emoji-cats { flex: 1; display: flex; justify-content: space-between; }
+.emoji-cats button { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--k2-hint); transition: background-color 0.1s, color 0.1s; }
+.emoji-cats button[data-active="true"] { background: var(--k2); color: var(--k2-text); }
+/* Emoji search: the emoji view's top bar is a search field (centred where the
+   words sit); searching adds a row of results (44 + 6 pt) above the letters, so the keyboard grows
+   by 50 pt, as Apple's does. A solid circle X in the field dismisses the search (back to the emoji
+   grid). Done
+   (Apple blue, where return sits) also returns to the normal keyboard. */
+.emoji-search { height: 39.5px; padding-top: 7px; margin: 0 2px 6px; flex: none; display: flex; align-items: center; }
+.emoji-search-field { flex: 1; height: 34px; border-radius: 17px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 12px;
+  background: color-mix(in oklab, var(--k2) 70%, var(--kb2-bg)); color: var(--k2-hint); font-size: 17px; cursor: text; }
+.emoji-search-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; color: var(--k2-text); white-space: nowrap; overflow: hidden; }
+.emoji-search-placeholder { color: var(--k2-hint); }
+.emoji-search-field .caret { width: 2px; height: 20px; margin-left: -6px; border-radius: 1px; background: var(--k2-text); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.emoji-search-field[data-listening="true"] .emoji-search-text { color: var(--k2-hint); }
+.emoji-search-dismiss { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: rgba(235, 235, 245, 0.78); color: #1c1c1e; }
+[data-theme="light"] .emoji-search-dismiss { background: rgba(60, 60, 67, 0.55); color: #fff; }
+.emoji-results { height: 44px; margin: 0 -5px 6px; padding: 0 9px; flex: none; display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.emoji-results::-webkit-scrollbar { display: none; }
+.emoji-results button { flex: none; width: 46px; height: 44px; font-size: 32px; line-height: 1; display: grid; place-items: center; border-radius: 8px; }
+.emoji-results button:active { background: var(--k2); }
+.emoji-results-none { padding-left: 5px; font-size: 15px; color: var(--k2-hint); }
+.kb2[data-emoji="search"]:not([data-minimal="true"]) { height: 329.5px; }
+.row.bottom .k2.done { width: calc(var(--unit) * 2.45 + 6px); }  /* a grey key like return (no teal key) */
+/* Done while searching emoji: Apple's blue with a white check. */
+.row.bottom .k2.done { background: #0a84ff; color: #fff; }
+[data-theme="light"] .row.bottom .k2.done { background: #007aff; }
+/* Emoji key in the strip: at its left end, the suggestions share the rest. */
+.strip-emoji { flex: none; width: 36px; height: 36px; margin-left: -4px; border-radius: 8px; display: grid; place-items: center; color: var(--k2-text); opacity: 0.85; }
+.strip-emoji:active { background: var(--k2); }
+.grid figcaption a { color: inherit; }
+/* Emoji key at the front of a–s–d: the slot left of space is empty and space
+   takes its width; a recording opens it for the mic and timer, as before. */
+.row.bottom[data-slot-empty="true"] .slot-time { width: 0; margin-left: -6px; box-shadow: none; overflow: hidden; opacity: 0; }
+.row.bottom[data-slot-empty="true"][data-dictate-phase] .slot-time,
+.row.bottom[data-slot-empty="true"][data-recording="true"] .slot-time {
+  width: calc(var(--rec-time) * var(--dictate)); margin-left: calc(-6px * (1 - var(--dictate))); opacity: min(1, calc(var(--dictate) * 4)); }

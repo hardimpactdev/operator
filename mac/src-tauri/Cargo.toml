@@ -1,0 +1,39 @@
+[package]
+name = "operator"
+version = "0.1.0"
+description = "Local speech, at your fingertips"
+edition = "2021"
+license = "MIT"
+[features]
+# End-to-end tests only: OPERATOR_TEST_PROMPT answers the website prompt. Never in shipped builds.
+test-hooks = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+core-graphics = "0.25"
+core-foundation = "0.10"
+
+tiny_http = "0.12"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+
+# Voice commands: the online planner and spoken web addresses.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+regex = "1"
+# signing in to an Operator platform (server_account.rs): the device key and the Keychain.
+sha2 = { version = "0.10" }
+security-framework = { version = "3" }
+plist = "1"
+
+# Proc macros and build scripts are stripped by default in release builds. On macOS 27 with
+# Command Line Tools 27 the stripped proc-macro dylibs fail to load ("mis-aligned LINKEDIT
+# string pool"), so a clean release build fails. They never ship, so keep them unstripped.
+[profile.release.build-override]
+strip = false

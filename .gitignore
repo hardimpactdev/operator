@@ -1,0 +1,13 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+ios/build/
+ios/Operator.xcodeproj/xcuserdata/
+ios/Operator.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Worktree-local link to the existing DesignKit checkout.
+mac/app/DesignKit
+
+# Keyboard dictionaries are generated locally (ios/Keyboard/Dictionaries/NOTICE.md).
+ios/Keyboard/Dictionaries/*.bin

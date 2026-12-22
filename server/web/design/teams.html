@@ -1,0 +1,195 @@
+<!doctype html>
+<!-- Mockup: teams in the hosted Operator platform (phase 1). Static; ?screen=switcher|team|invite|signup.
+     Styling follows resources/css/theme.css (Hauzer structure, Operator monotone). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Operator: teams mockup</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style>
+@font-face { font-family: "Inter"; font-weight: 100 900; src: url("../resources/fonts/inter-variable-latin.woff2") format("woff2-variations"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 100 800; src: url("../resources/fonts/jetbrains-mono-variable.woff2") format("woff2-variations"); }
+</style>
+<style type="text/tailwindcss">
+@theme inline {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius-lg: 0.25rem; --radius-md: 3px; --radius-sm: 2px; --radius-xl: 0.375rem;
+  --color-background: #ffffff; --color-foreground: #1d1d1f; --color-card: #ffffff;
+  --color-primary: #1d1d1f; --color-primary-foreground: #ffffff;
+  --color-muted: #f2f2f4; --color-muted-foreground: #6e6e73;
+  --color-border: #e8e8ea; --color-input: #dcdcdf; --color-success: #1f9d55; --color-destructive: #e5352b;
+  --color-sidebar: #f5f5f7; --color-popover: #ffffff;
+}
+body { @apply bg-sidebar text-foreground font-sans antialiased; }
+.screen { display: none; }
+.screen.on { display: flex; }
+@utility btn { @apply inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium whitespace-nowrap; }
+@utility btn-primary { @apply btn bg-primary text-primary-foreground; }
+@utility btn-outline { @apply btn border border-border bg-background; }
+@utility input { @apply h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm; }
+@utility label { @apply text-sm font-medium; }
+@utility h2 { @apply text-[17px] font-semibold tracking-tight; }
+@utility sub { @apply text-[13.5px] text-muted-foreground; }
+@utility ico { @apply size-4 shrink-0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@utility avatar { @apply flex size-8 shrink-0 items-center justify-center rounded-full bg-[#e5e5ea] text-xs font-medium; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="operator" viewBox="265 198 494 628"><g stroke="currentColor" stroke-width="54" stroke-linecap="round" fill="none"><path d="M292 448v128M402 322v380M512 225v574M622 353v318M732 429v166"/></g></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="userplus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></symbol>
+  <symbol id="dots" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<template id="sidebar">
+  <aside class="flex w-[260px] shrink-0 flex-col p-3">
+    <button class="flex w-full items-center gap-2.5 rounded-xl p-2 text-left hover:bg-black/4" data-switcher>
+      <span class="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><svg class="h-4 w-auto" style="aspect-ratio:494/628"><use href="#operator"/></svg></span>
+      <span class="grid min-w-0 flex-1 leading-tight"><span class="truncate text-sm font-semibold">Acme</span><span class="truncate text-xs text-muted-foreground">Team · 4 members</span></span>
+      <svg class="ico text-muted-foreground"><use href="#updown"/></svg>
+    </button>
+    <nav class="mt-3.5 grid gap-0.5">
+      <a class="flex h-[34px] items-center gap-2.5 rounded-lg px-2.5 text-sm" data-nav="overview"><svg class="ico text-muted-foreground"><use href="#grid"/></svg>Overview</a>
+      <a class="flex h-[34px] items-center gap-2.5 rounded-lg px-2.5 text-sm" data-nav="clients"><svg class="ico text-muted-foreground"><use href="#users"/></svg>Clients</a>
+    </nav>
+    <div class="mt-auto flex items-center gap-2.5 rounded-xl p-2">
+      <span class="avatar">SR</span><span class="flex-1 truncate text-sm font-medium">Sam Rivera</span><svg class="ico text-muted-foreground"><use href="#updown"/></svg>
+    </div>
+  </aside>
+</template>
+
+<!-- 1. Overview with the team switcher open -->
+<div class="screen relative h-[900px] w-[1440px]" id="switcher">
+  <div data-sidebar data-active="overview"></div>
+  <main class="relative m-2.5 ml-0 flex-1 rounded-[10px] border border-border bg-background">
+    <header class="flex items-start justify-between px-8 pt-7">
+      <div><p class="text-[13px] text-muted-foreground">Acme</p><h1 class="text-[27px] leading-[1.15] font-semibold tracking-[-0.02em]">Overview</h1><p class="mt-1.5 text-[13px] text-muted-foreground">4 members · 7 clients · 2 h 14 min dictated this week</p></div>
+      <button class="btn-primary"><svg class="ico"><use href="#plus"/></svg>Add client</button>
+    </header>
+    <div class="grid grid-cols-3 gap-3 px-8 pt-5">
+      <div class="rounded-xl border border-border p-4"><p class="text-xs text-muted-foreground">Dictated today</p><p class="mt-1.5 text-[22px] font-semibold">38 min</p><p class="text-[12.5px] text-muted-foreground">by 3 members · 412 dictations</p></div>
+      <div class="rounded-xl border border-border p-4"><p class="text-xs text-muted-foreground">Clients</p><p class="mt-1.5 text-[22px] font-semibold">7</p><p class="text-[12.5px] text-muted-foreground">2 connected now</p></div>
+      <div class="rounded-xl border border-border p-4"><p class="text-xs text-muted-foreground">Plan</p><p class="mt-1.5 text-[22px] font-semibold">Team</p><p class="text-[12.5px] text-muted-foreground">4 of 10 seats used</p></div>
+    </div>
+  </main>
+  <div class="absolute top-[64px] left-3 w-[236px] rounded-lg border border-border bg-popover p-1 shadow-md">
+    <p class="px-2 py-1.5 text-xs text-muted-foreground">Teams</p>
+    <div class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm"><span class="flex size-6 items-center justify-center rounded-md bg-muted text-[11px] font-medium text-muted-foreground">NR</span><span class="flex-1">Sam Rivera</span><span class="text-xs text-muted-foreground">Personal</span></div>
+    <div class="flex items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-sm font-medium"><span class="flex size-6 items-center justify-center rounded-md bg-background text-[11px] font-medium text-muted-foreground">P</span><span class="flex-1">Acme</span><svg class="ico"><use href="#check"/></svg></div>
+    <div class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm"><span class="flex size-6 items-center justify-center rounded-md bg-muted text-[11px] font-medium text-muted-foreground">D</span><span class="flex-1">Design studio</span></div>
+    <div class="my-1 h-px bg-border"></div>
+    <div class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground"><svg class="ico"><use href="#plus"/></svg>New team</div>
+    <div class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground"><svg class="ico"><use href="#users"/></svg>Team settings</div>
+  </div>
+</div>
+
+<!-- 2. Settings → Team -->
+<div class="screen h-[1060px] w-[1440px]" id="team">
+  <div data-sidebar data-active=""></div>
+  <main class="m-2.5 ml-0 flex-1 rounded-[10px] border border-border bg-background">
+    <div class="space-y-6 px-8 pt-7">
+      <div class="space-y-1"><p class="text-[13px] text-muted-foreground">Sam Rivera</p><h1 class="text-[27px] leading-tight font-semibold tracking-tight">Settings</h1><p class="text-[13px] text-muted-foreground">Manage your profile, your teams and your account</p></div>
+      <div class="flex items-start gap-10">
+        <nav class="grid w-48 gap-1">
+          <a class="flex h-[30px] items-center rounded-lg px-2.5 text-[13.5px] font-medium">Profile</a>
+          <a class="flex h-[30px] items-center rounded-lg bg-muted px-2.5 text-[13.5px] font-medium">Team</a>
+          <a class="flex h-[30px] items-center rounded-lg px-2.5 text-[13.5px] font-medium">Security</a>
+          <a class="flex h-[30px] items-center rounded-lg px-2.5 text-[13.5px] font-medium">Appearance</a>
+        </nav>
+        <div class="grid w-full max-w-[640px] gap-10">
+          <section class="grid gap-4">
+            <div class="space-y-1"><h2 class="h2">Acme</h2><p class="sub">The team's name, as members and invitations show it.</p></div>
+            <label class="grid gap-1.5"><span class="label">Team name</span><input class="input" value="Acme"></label>
+            <button class="btn-primary w-fit">Save</button>
+          </section>
+
+          <section class="grid gap-4">
+            <div class="flex items-end justify-between gap-4">
+              <div class="space-y-1"><h2 class="h2">Members</h2><p class="sub">Owners and admins invite and manage members. Members dictate and add clients.</p></div>
+              <button class="btn-outline"><svg class="ico"><use href="#userplus"/></svg>Invite member</button>
+            </div>
+            <div class="overflow-hidden rounded-xl border border-border">
+              <div class="flex h-[54px] items-center gap-3 border-b border-border px-4"><span class="avatar">SR</span><span class="grid flex-1 leading-tight"><span class="text-sm font-medium">Sam Rivera <span class="font-normal text-muted-foreground">(you)</span></span><span class="text-[12.5px] text-muted-foreground">sam@example.com</span></span><span class="rounded-md bg-muted px-2 py-0.5 text-xs font-medium">Owner</span><span class="w-7"></span></div>
+              <div class="flex h-[54px] items-center gap-3 border-b border-border px-4"><span class="avatar">MC</span><span class="grid flex-1 leading-tight"><span class="text-sm font-medium">Maya Chen</span><span class="text-[12.5px] text-muted-foreground">maya@example.com</span></span><button class="btn-outline h-7 px-2 text-[13px]">Admin<svg class="ico size-3.5 text-muted-foreground"><use href="#down"/></svg></button><svg class="ico w-7 text-muted-foreground"><use href="#dots"/></svg></div>
+              <div class="flex h-[54px] items-center gap-3 border-b border-border px-4"><span class="avatar">JB</span><span class="grid flex-1 leading-tight"><span class="text-sm font-medium">Jonas Berg</span><span class="text-[12.5px] text-muted-foreground">jonas@example.com</span></span><button class="btn-outline h-7 px-2 text-[13px]">Member<svg class="ico size-3.5 text-muted-foreground"><use href="#down"/></svg></button><svg class="ico w-7 text-muted-foreground"><use href="#dots"/></svg></div>
+              <div class="flex h-[54px] items-center gap-3 px-4"><span class="avatar">LM</span><span class="grid flex-1 leading-tight"><span class="text-sm font-medium">Lena Moore</span><span class="text-[12.5px] text-muted-foreground">lena@example.com</span></span><button class="btn-outline h-7 px-2 text-[13px]">Member<svg class="ico size-3.5 text-muted-foreground"><use href="#down"/></svg></button><svg class="ico w-7 text-muted-foreground"><use href="#dots"/></svg></div>
+            </div>
+          </section>
+
+          <section class="grid gap-4">
+            <div class="space-y-1"><h2 class="h2">Pending invitations</h2><p class="sub">An invitation is valid for 7 days.</p></div>
+            <div class="grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 rounded-xl border border-border p-4">
+              <svg class="ico size-[18px] text-muted-foreground"><use href="#mail"/></svg>
+              <div class="leading-tight"><p class="text-sm font-medium">tom@example.com</p><p class="text-[12.5px] text-muted-foreground">Member · sent 2 days ago by Sam Rivera</p></div>
+              <button class="btn-outline h-7 px-2.5 text-[13px]">Resend</button>
+              <button class="btn h-7 px-2 text-[13px] text-muted-foreground"><svg class="ico"><use href="#x"/></svg>Cancel</button>
+            </div>
+          </section>
+
+          <section class="grid gap-4 pb-10">
+            <div class="space-y-1"><h2 class="h2">Delete team</h2><p class="sub">Removes the team, its clients and their tokens. Members keep their accounts.</p></div>
+            <button class="btn w-fit border border-destructive/30 bg-destructive/8 text-destructive">Delete Acme</button>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 3. Invite dialog over the team page -->
+<div class="screen h-[900px] w-[1440px] items-center justify-center bg-black/10" id="invite">
+  <div class="w-[440px] rounded-xl border border-border bg-background p-5 shadow-lg">
+    <div class="flex items-start justify-between"><div class="space-y-1"><h2 class="text-base font-semibold">Invite to Acme</h2><p class="text-[13px] text-muted-foreground">We email a link. It works for 7 days.</p></div><svg class="ico text-muted-foreground"><use href="#x"/></svg></div>
+    <div class="mt-5 grid gap-4">
+      <label class="grid gap-1.5"><span class="label">Email address</span><input class="input" value="tom@example.com"></label>
+      <div class="grid gap-1.5"><span class="label">Role</span>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="rounded-lg border border-foreground bg-muted p-3"><p class="text-sm font-medium">Member</p><p class="text-xs text-muted-foreground">Dictates, adds own clients.</p></div>
+          <div class="rounded-lg border border-border p-3"><p class="text-sm font-medium">Admin</p><p class="text-xs text-muted-foreground">Also invites and manages members.</p></div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1"><button class="btn-outline">Cancel</button><button class="btn-primary">Send invitation</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. Hosted sign-up (an invitation link fills in the team) -->
+<div class="screen h-[900px] w-[1440px] items-center justify-center" id="signup">
+  <div class="w-[400px] p-6">
+    <div class="flex flex-col items-center gap-3.5">
+      <span class="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground"><svg class="h-5 w-auto" style="aspect-ratio:494/628"><use href="#operator"/></svg></span>
+      <div class="space-y-1.5 text-center"><h1 class="text-xl font-semibold tracking-tight">Join Acme on Operator</h1><p class="text-sm text-muted-foreground">Sam Rivera invited you as a member.</p></div>
+    </div>
+    <div class="mt-7 grid gap-5">
+      <label class="grid gap-1"><span class="label">Name</span><input class="input bg-background" value="Tom Baker"></label>
+      <label class="grid gap-1"><span class="label">Email address</span><input class="input bg-muted text-muted-foreground" value="tom@example.com" readonly></label>
+      <label class="grid gap-1"><span class="label">Password</span><input class="input bg-background" type="password" value="••••••••••••"></label>
+      <button class="btn-primary w-full justify-center">Create account and join</button>
+      <p class="text-center text-[13px] text-muted-foreground">Already have an account? <span class="text-foreground underline underline-offset-4">Log in to accept</span></p>
+      <p class="text-center text-xs text-muted-foreground">Without an invitation, sign-up creates your own team.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const screen = new URLSearchParams(location.search).get("screen") || "switcher";
+document.getElementById(screen)?.classList.add("on");
+for (const slot of document.querySelectorAll("[data-sidebar]")) {
+  const node = document.getElementById("sidebar").content.cloneNode(true);
+  const active = slot.dataset.active;
+  node.querySelectorAll("[data-nav]").forEach(a => { if (a.dataset.nav === active) a.classList.add("bg-black/7", "font-medium"); });
+  if (screen === "switcher" && slot.closest("#switcher")) node.querySelector("[data-switcher]").classList.add("bg-black/4");
+  slot.replaceWith(node);
+}
+</script>
+</body>
+</html>

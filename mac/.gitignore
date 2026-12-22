@@ -1,0 +1,23 @@
+node_modules/
+dist/
+src-tauri/target/
+native/.build/
+src-tauri/binaries/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local-only artifacts
+.work/
+.ruff_cache/
+.venv/
+*.tsbuildinfo
+*.mlpackage/
+*.safetensors
+release/
+# Experiment outputs and generated clips (dictation text, audio)
+
+# Native app (mac/app)
+build/
+app/Core/.build/
+app/Core/.swiftpm/

@@ -1,0 +1,13 @@
+# The web UI (server/web) in the operator-server image; the engine serves its own ports.
+{
+	admin off
+	auto_https off
+	skip_install_trust
+	frankenphp
+}
+
+:{$OPERATOR_SERVER_WEB_PORT:12332} {
+	root * /app/web/public
+	encode zstd br gzip
+	php_server
+}

@@ -1,0 +1,3 @@
+#!/bin/sh
+# docker exec operator-server artisan app:user you@example.com
+cd /app/web && exec php artisan "$@"

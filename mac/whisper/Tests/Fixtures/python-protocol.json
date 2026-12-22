@@ -1,0 +1,686 @@
+{
+ "source": "Operator's former Python worker (worker/runner.py) at the commit that added this file",
+ "clips": {
+  "de-short.wav": "726a96b0a8bf43e59668dc41f47f2f60aee4cba229bfeebfa36653ef0f2a7956",
+  "en-1word.wav": "8c38da252c35ddfcb8dcf300b1ae45cc7134c74ebedac1f2a07950304e7b436f",
+  "en-40s.wav": "7d887e49d4cbf96f6a63f64bd34c47efb9d68c92c9d67b59a5faa76689f76122",
+  "en-52s.wav": "3e24791c880c90c6eff23e456f1ce5abd528af8cd1b9ce02cb2169d59cda4505",
+  "en-cmd.wav": "601eb4d867a7694519e36db7d2117c9fb40aec3ddcedce60e97e69d094c6099d",
+  "en-long.wav": "3e8592c17f2d1828e48a9654c4350d69b3dc1bfd8089e28d12f73f3801094a4d",
+  "en-names.wav": "05196bbaf678957163f8c09ef65df810e8ee4ae233f043f60a516ad1b952979e",
+  "en-short.wav": "8090410413322a46897856c82baf8f848962d23bd58494d0199ae36d2109cab8",
+  "es-short.wav": "03e1cd9568d60ff1be3a3639810150d1e9c32e083248808b6f8bc1f89fbe72b4",
+  "fr-short.wav": "04e739d5e31fe58fd7600818dfa0d4d828490aaa3a99c0765d7c6b9c0d3801e0",
+  "nl-1word.wav": "6a3665f65e3b864f64d1222bcba2163ffe4cad5c34541a728bcaacbc47d319d5",
+  "nl-long.wav": "d4fef4b0047573fc14667b01cb440722936207b1e2c152e6b357dd29f7c94fd5",
+  "nl-names.wav": "79bd15ddc630794bc63c28e36df4cb371d6f5e52b8844b665c47d188f2cd4479",
+  "nl-short.wav": "dcfe2fdfc0124a42e8491b02714653e15dc0ec1c8817f73a5ddc71df8477220a",
+  "noise-3s.wav": "271bd9431bd657569408925809d17a57ad42469a8ed362f6af28cf8d0b698e92"
+ },
+ "cases": {
+  "de-short auto": {
+   "type": "result",
+   "text": "Kannst du mir bitte die Unterlagen für das Meeting morgen schicken?",
+   "language": "de",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.54675,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "de-short fixed": {
+   "type": "result",
+   "text": "Kannst du mir bitte die Unterlagen für das Meeting morgen schicken?",
+   "language": "de",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.54675,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-1word auto": {
+   "type": "result",
+   "text": "undo",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 0.669875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-1word fixed": {
+   "type": "result",
+   "text": "undo",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 0.669875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-40s auto": {
+   "type": "result",
+   "text": "Good morning everyone. Today I want to talk about the plan for the next few weeks. We decided to test the new version of the app internally before we show it to customers. That means everyone on the team installs the app on their own computer and uses it every day for a week. Please write down every problem you run into, even if it seems small. At the end of the week we will go through the list together and decide which bugs to fix first. After that we will plan the release for the end of the month, and we will send a short summary to the rest of the company, do not forget to read the manual, because it explains exactly how to change the settings.",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 34.819875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-40s fixed": {
+   "type": "result",
+   "text": "Good morning everyone. Today I want to talk about the plan for the next few weeks. We decided to test the new version of the app internally before we show it to customers. That means everyone on the team installs the app on their own computer and uses it every day for a week. Please write down every problem you run into, even if it seems small. At the end of the week we will go through the list together and decide which bugs to fix first. After that we will plan the release for the end of the month, and we will send a short summary to the rest of the company, do not forget to read the manual, because it explains exactly how to change the settings.",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 34.819875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-52s auto": {
+   "type": "result",
+   "text": "Here is the plan for the release. First, we freeze the patch branch and ask Forksmith to replay the series onto the newest stable tag. Second, we build the desktop app on the laptop, sign it with the local identity, and verify the signature before anything else. Third, we copy the app to the MacBook, back up the current version, and only then replace it. After the install, we check that the control socket answers, that an unknown thread returns thread not found, and that a real thread opens in the right window. If any of these steps fails, we restore the backup and write down exactly what went wrong. Finally, we tell Nick what changed, how long the install took, and whether he needs to type his password again for the keychain prompt. That prompt appears once for every new build, so we try to batch changes and install as rarely as we can.",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 51.8095625,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-52s fixed": {
+   "type": "result",
+   "text": "Here is the plan for the release. First, we freeze the patch branch and ask Forksmith to replay the series onto the newest stable tag. Second, we build the desktop app on the laptop, sign it with the local identity, and verify the signature before anything else. Third, we copy the app to the MacBook, back up the current version, and only then replace it. After the install, we check that the control socket answers, that an unknown thread returns thread not found, and that a real thread opens in the right window. If any of these steps fails, we restore the backup and write down exactly what went wrong. Finally, we tell Nick what changed, how long the install took, and whether he needs to type his password again for the keychain prompt. That prompt appears once for every new build, so we try to batch changes and install as rarely as we can.",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 51.8095625,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-cmd auto": {
+   "type": "result",
+   "text": "Open Slack",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 1.0381875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-cmd fixed": {
+   "type": "result",
+   "text": "Open Slack",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 1.0381875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-long auto": {
+   "type": "result",
+   "text": "I looked at the crash report this morning. The helper stops when the microphone changes while recording. So we should retry once with the default input and tell the user what happened.",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 10.21025,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-long fixed": {
+   "type": "result",
+   "text": "I looked at the crash report this morning. The helper stops when the microphone changes while recording. So we should retry once with the default input and tell the user what happened.",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 10.21025,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-names auto": {
+   "type": "result",
+   "text": "Please ask Sam Dekkerse whether Forksmith re-based the Laya patches on to Ghostty before Thursday.",
+   "language": "en",
+   "vocabulary": [
+    "Dekkerse",
+    "Forksmith",
+    "Laya",
+    "Ghostty"
+   ],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 14,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "Dekkerse, Forksmith, Laya, Ghostty",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 5.2921875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-names fixed": {
+   "type": "result",
+   "text": "Please ask Sam Dekkerse whether Forksmith re-based the Laya patches on to Ghostty before Thursday.",
+   "language": "en",
+   "vocabulary": [
+    "Dekkerse",
+    "Forksmith",
+    "Laya",
+    "Ghostty"
+   ],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 14,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "Dekkerse, Forksmith, Laya, Ghostty",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 5.2921875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-short auto": {
+   "type": "result",
+   "text": "Can you check whether the build passed on the staging server?",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 41,
+    "promptTokens": 41,
+    "reason": "included",
+    "text": "Forksmith, rooms-patches-0.0.44, retry, staging-server, idempotency, pgbouncer, useState, build_id",
+    "prompt": "Forksmith, rooms-patches-0.0.44, retry, staging-server, idempotency, pgbouncer, useState, build_id",
+    "source": "Screenshot OCR, nearest to caret",
+    "capturedText": "Forksmith nightly fork sync | rooms-patches-0.0.44 | T3 Code (Alpha)\nThe helper stops when the microphone changes; retry with the default input.\nstaging-server build passed · idempotency key · pgbouncer · useState build_id v2"
+   },
+   "duration": 2.971875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "en-short fixed": {
+   "type": "result",
+   "text": "Can you check whether the build passed on the staging server?",
+   "language": "en",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 41,
+    "promptTokens": 41,
+    "reason": "included",
+    "text": "Forksmith, rooms-patches-0.0.44, retry, staging-server, idempotency, pgbouncer, useState, build_id",
+    "prompt": "Forksmith, rooms-patches-0.0.44, retry, staging-server, idempotency, pgbouncer, useState, build_id",
+    "source": "Screenshot OCR, nearest to caret",
+    "capturedText": "Forksmith nightly fork sync | rooms-patches-0.0.44 | T3 Code (Alpha)\nThe helper stops when the microphone changes; retry with the default input.\nstaging-server build passed · idempotency key · pgbouncer · useState build_id v2"
+   },
+   "duration": 2.971875,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "es-short auto": {
+   "type": "result",
+   "text": "Mañana por la mañana tenemos que revisar el presupuesto con todo el equipo.",
+   "language": "es",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.7454375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "es-short fixed": {
+   "type": "result",
+   "text": "Mañana por la mañana tenemos que revisar el presupuesto con todo el equipo.",
+   "language": "es",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.7454375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "fr-short auto": {
+   "type": "result",
+   "text": "Est-ce que tu peux envoyer le rapport au client avant vendredi ?",
+   "language": "fr",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.1090625,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "fr-short fixed": {
+   "type": "result",
+   "text": "Est-ce que tu peux envoyer le rapport au client avant vendredi ?",
+   "language": "fr",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.1090625,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-1word auto": {
+   "type": "result",
+   "text": "opslaan.",
+   "language": "nl",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 0.7094375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-1word fixed": {
+   "type": "result",
+   "text": "opslaan.",
+   "language": "nl",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 0.7094375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-long auto": {
+   "type": "result",
+   "text": "Goedemorgen allemaal, vandaag wil ik het hebben over de planning voor de komende weken. We hebben besloten om de nieuwe versie van de app eerst intern te testen, voordat we hem aan klanten laten zien. Dat betekent dat iedereen in het team de app op zijn eigen computer installeert en hem een week lang elke dag gebruikt. Schrijf elk probleem op dat je tegenkomt, ook als het klein lijkt. Aan het eind van de week bespreken we de lijst samen en beslissen we welke fouten we als eerste oplossen. daarna plannen we de release voor het einde van de maand, en sturen we een korte samenvatting naar de rest van het bedrijf.",
+   "language": "nl",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 31.2659375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-long fixed": {
+   "type": "result",
+   "text": "Goedemorgen allemaal, vandaag wil ik het hebben over de planning voor de komende weken. We hebben besloten om de nieuwe versie van de app eerst intern te testen, voordat we hem aan klanten laten zien. Dat betekent dat iedereen in het team de app op zijn eigen computer installeert en hem een week lang elke dag gebruikt. Schrijf elk probleem op dat je tegenkomt, ook als het klein lijkt. Aan het eind van de week bespreken we de lijst samen en beslissen we welke fouten we als eerste oplossen. daarna plannen we de release voor het einde van de maand, en sturen we een korte samenvatting naar de rest van het bedrijf.",
+   "language": "nl",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 31.2659375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-names auto": {
+   "type": "result",
+   "text": "Vraag aan Dekkerse of Forksmith, Laya, Patjes al in Ghostty heeft getest.",
+   "language": "nl",
+   "vocabulary": [
+    "Dekkerse",
+    "Forksmith",
+    "Laya",
+    "Ghostty"
+   ],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 14,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "Dekkerse, Forksmith, Laya, Ghostty",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 4.297,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-names fixed": {
+   "type": "result",
+   "text": "Vraag aan Dekkerse of Forksmith, Laya, Patjes al in Ghostty heeft getest.",
+   "language": "nl",
+   "vocabulary": [
+    "Dekkerse",
+    "Forksmith",
+    "Laya",
+    "Ghostty"
+   ],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 14,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "Dekkerse, Forksmith, Laya, Ghostty",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 4.297,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-short auto": {
+   "type": "result",
+   "text": "Kun je morgen de offerte voor het nieuwe project naar Jeroen sturen?",
+   "language": "nl",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.3524375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "nl-short fixed": {
+   "type": "result",
+   "text": "Kun je morgen de offerte voor het nieuwe project naar Jeroen sturen?",
+   "language": "nl",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.3524375,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "noise-3s auto": {
+   "type": "result",
+   "text": "",
+   "language": "auto",
+   "vocabulary": [],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 0,
+    "reason": "silent_audio",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 3.0,
+   "pauseTranscription": {
+    "segments": 0,
+    "preparedSeconds": 0
+   }
+  },
+  "pause-session auto": {
+   "type": "result",
+   "text": "I looked at the crash report this morning. The helper stops when the microphone changes while recording. So we should retry once with the default input and tell the user what happened. Can you check whether the build passed on the staging server? Please ask Sam Dekkerse whether Forksmith re-based the Laya patches on to Ghostty before Thursday.",
+   "language": "en",
+   "vocabulary": [
+    "Dekkerse",
+    "Forksmith",
+    "Laya",
+    "Ghostty"
+   ],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 14,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "Dekkerse, Forksmith, Laya, Ghostty",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 20.8743125,
+   "pauseTranscription": {
+    "segments": 2,
+    "preparedSeconds": 15.22,
+    "remainingSeconds": 5.6543125
+   },
+   "prepared": [
+    11.05,
+    15.22
+   ],
+   "whole_text": "I looked at the crash report this morning. The helper stops when the microphone changes while recording, so we should retry once with the default input and tell the user what happened. Can you check whether the build passed on the staging server? Please ask Sam Dekkerse whether Forksmith rebased the Laya patches onto Ghostty before Thursday."
+  },
+  "pause-session en": {
+   "type": "result",
+   "text": "I looked at the crash report this morning. The helper stops when the microphone changes while recording. So we should retry once with the default input and tell the user what happened. Can you check whether the build passed on the staging server? Please ask Sam Dekkerse whether Forksmith re-based the Laya patches on to Ghostty before Thursday.",
+   "language": "en",
+   "vocabulary": [
+    "Dekkerse",
+    "Forksmith",
+    "Laya",
+    "Ghostty"
+   ],
+   "screenContext": {
+    "tokens": 0,
+    "promptTokens": 14,
+    "reason": "unavailable",
+    "text": "",
+    "prompt": "Dekkerse, Forksmith, Laya, Ghostty",
+    "source": "Not provided",
+    "capturedText": ""
+   },
+   "duration": 20.8743125,
+   "pauseTranscription": {
+    "segments": 2,
+    "preparedSeconds": 15.22,
+    "remainingSeconds": 5.6543125
+   },
+   "prepared": [
+    11.05,
+    15.22
+   ],
+   "whole_text": "I looked at the crash report this morning. The helper stops when the microphone changes while recording, so we should retry once with the default input and tell the user what happened. Can you check whether the build passed on the staging server? Please ask Sam Dekkerse whether Forksmith rebased the Laya patches onto Ghostty before Thursday."
+  },
+  "unknown language": {
+   "type": "error",
+   "message": "Whisper does not support the language 'xx'."
+  }
+ }
+}

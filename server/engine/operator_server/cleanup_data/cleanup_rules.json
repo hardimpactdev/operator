@@ -1,0 +1,25 @@
+{
+  "enabled": true,
+  "fillers": {
+    "en": [
+      "um",
+      "uh",
+      "uhm",
+      "umm",
+      "uhh",
+      "uhhh",
+      "erm"
+    ],
+    "nl": [
+      "eh",
+      "ehm",
+      "uhm",
+      "um",
+      "uh"
+    ]
+  },
+  "punctuation": {
+    "normalize_ellipses": true,
+    "repair_filler_punctuation": true
+  }
+}

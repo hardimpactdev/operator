@@ -1,0 +1,10 @@
+{
+  "identifier": "overlay",
+  "description": "Passive overlay event subscription",
+  "windows": [
+    "overlay"
+  ],
+  "permissions": [
+    "core:event:default"
+  ]
+}

@@ -1,0 +1,16 @@
+diff --git a/Package.swift b/Package.swift
+index 62f719e..9dd948b 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -290,7 +290,10 @@ let cmlx = Target.target(
+ 
+         // see PrepareMetalShaders -- don't build the kernels in place
+         "mlx/mlx/backend/metal/kernels",
+-        "mlx/mlx/backend/metal/nojit_kernels.cpp",
++        // Operator trial: precompiled kernels from a prebuilt mlx.metallib (no JIT),
++        // and no .metal sources so SwiftPM never needs the Metal compiler.
++        "mlx/mlx/backend/metal/jit_kernels.cpp",
++        "mlx-generated/metal",
+ 
+         // distributed backends: enable ring, disable MPI + NCCL + JACCL
+         "mlx/mlx/distributed/mpi/mpi.cpp",

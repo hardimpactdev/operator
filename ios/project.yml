@@ -1,0 +1,228 @@
+# XcodeGen spec (brew install xcodegen). `xcodegen generate` writes Operator.xcodeproj; commit both.
+name: Operator
+options:
+  bundleIdPrefix: com.nckrtl
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: 9SVJ4SYB9B
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "45"
+    TARGETED_DEVICE_FAMILY: "1,2"
+packages:
+  DesignKit:
+    path: ../../design-kit/DesignKit
+targets:
+  Operator:
+    type: application
+    platform: iOS
+    sources: [App, AppIcon.icon, Shared, Recording/RecordingIntents.swift]
+    dependencies:
+      - package: DesignKit
+      - target: OperatorKeyboard
+      - target: OperatorRecording
+        embed: true
+    entitlements:
+      path: App/Operator.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nckrtl.operator]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Operator
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        NSCameraUsageDescription: Operator scans the pairing QR code from your Operator server.
+        NSMicrophoneUsageDescription: Operator records what you say and turns it into text.
+        NSLocalNetworkUsageDescription: Operator sends recordings to your Operator server on your network.
+        NSSupportsLiveActivities: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.nckrtl.operator.ios
+            CFBundleURLSchemes: [operator]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  OperatorKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AppIcon.icon
+      - path: Keyboard
+        excludes: ["**/*.md", "**/LICENSE-*", "**/tools/**"]
+      - path: Shared
+        excludes: ["RecordingAttributes.swift"]
+    entitlements:
+      path: Keyboard/OperatorKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nckrtl.operator]
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Operator
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The keyboard probes the same user-configured HTTP servers as the app.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: mul  # multilingual (Dutch and English): one keyboard for both
+            RequestsOpenAccess: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.keyboard
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Dictus's word engine (C++) behind an Objective-C++ bridge (Keyboard/Engine).
+        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/Keyboard-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Keyboard/Engine/AOSPTrie/include
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+  OperatorRecording:
+    # Lock-screen Live Activity while a dictation is recording. No home-screen widget.
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Recording
+      - path: Shared/ProductIdentity.swift
+      - path: Shared/RecordingAttributes.swift
+      - path: Shared/VoiceMotion.swift
+      - path: Shared/VoiceBarPath.swift
+    info:
+      path: Recording/Info.plist
+      properties:
+        CFBundleDisplayName: Operator
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.recording
+        SKIP_INSTALL: YES
+  KeyboardHarness:
+    # Test app for the keyboard (Harness/): the keyboard's own code over a fake text field.
+    type: application
+    platform: iOS
+    sources:
+      - path: Keyboard
+        excludes: ["**/*.md", "**/LICENSE-*", "**/tools/**", "Info.plist", "*.entitlements"]
+      - path: Shared
+        excludes: ["RecordingAttributes.swift"]
+      - path: Harness
+    info:
+      path: Harness/Info.plist
+      properties:
+        CFBundleDisplayName: Keyboard Harness
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.harness
+        # Keyboard/ brings an asset catalog without the AppIcon, which lives in AppIcon.icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/Keyboard-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Keyboard/Engine/AOSPTrie/include
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+  DictationHarness:
+    # Real keyboard/app drivers, a blank host, and an injected synthetic microphone in tests.
+    type: application
+    platform: iOS
+    sources:
+      - path: Keyboard
+        excludes: ["**/*.md", "**/LICENSE-*", "**/tools/**", "Info.plist", "*.entitlements"]
+      - path: Shared
+      - path: App
+        includes: [Dictation.swift, Recorder.swift, ServerCredential.swift, OperatorServer.swift, PairingLink.swift, NotesStore.swift, Dictionary.swift, OperatorStyle.swift, TranscriptionLanguage.swift, RecordingLive.swift, SpeechGate.swift]
+      - path: DictationHarness
+    entitlements:
+      path: DictationHarness/DictationHarness.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nckrtl.operator]
+    info:
+      path: DictationHarness/Info.plist
+      properties:
+        CFBundleDisplayName: Dictation Harness
+        UILaunchScreen: {}
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.dictationharness
+        # Keyboard/ brings an asset catalog without the AppIcon, which lives in AppIcon.icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/Keyboard-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Keyboard/Engine/AOSPTrie/include
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+  DictationTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [DictationTests]
+    dependencies:
+      - target: DictationHarness
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.dictationtests
+        GENERATE_INFOPLIST_FILE: YES
+  HarnessUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: HarnessUITests
+      - path: Keyboard/KeyboardLayout.swift
+    dependencies:
+      - target: KeyboardHarness
+    settings:
+      base:
+        TEST_TARGET_NAME: KeyboardHarness
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.harness.uitests
+        GENERATE_INFOPLIST_FILE: YES
+  DeviceUITests:
+    # UI tests on the maintainer's phone (only with the phone owner's OK): the keyboard in Safari, Notes and Operator.
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Shared/ProductIdentity.swift
+      - path: DeviceUITests
+      - path: Keyboard/KeyboardLayout.swift
+    dependencies:
+      - target: Operator
+    settings:
+      base:
+        TEST_TARGET_NAME: Operator
+        PRODUCT_BUNDLE_IDENTIFIER: com.nckrtl.operator.ios.deviceuitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Operator:
+    build:
+      targets:
+        Operator: all
+        OperatorKeyboard: all
+        OperatorRecording: all
+    test:
+      targets: [DeviceUITests]
+  KeyboardHarness:
+    build:
+      targets:
+        KeyboardHarness: all
+    test:
+      targets: [HarnessUITests]
+  DictationHarness:
+    build:
+      targets:
+        DictationHarness: all
+    test:
+      targets: [DictationTests]

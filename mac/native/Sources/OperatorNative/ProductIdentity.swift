@@ -1,0 +1,1 @@
+../../../app/Core/Sources/OperatorCore/ProductIdentity.swift

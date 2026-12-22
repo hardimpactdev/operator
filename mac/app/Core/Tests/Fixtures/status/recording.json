@@ -1,0 +1,50 @@
+{
+  "status": "recording",
+  "commandActive": false,
+  "cancelledAt": null,
+  "model": "cohere-transcribe",
+  "loaded": "cohere-transcribe",
+  "queued": false,
+  "autoPaste": true,
+  "pauseTranscription": true,
+  "pausePreparedSeconds": 2.4,
+  "lastPauseTranscription": null,
+  "microphone": true,
+  "lastScreenContext": {
+    "tokens": 212,
+    "promptTokens": 180,
+    "reason": "captured"
+  },
+  "postProcessing": {
+    "model": "qwen35-4b",
+    "state": "ready",
+    "cleaned": 3,
+    "keptOriginal": 0,
+    "timedOut": 0,
+    "unchanged": 1,
+    "alternativesOffered": 0,
+    "alternativesApplied": 0
+  },
+  "termFix": true,
+  "languageDetector": "whisper",
+  "language": "auto",
+  "lastRoute": null,
+  "server": null,
+  "error": null,
+  "keyboard": {
+    "type": "keyboardPermissions",
+    "engine": "native",
+    "accessibility": true,
+    "inputMonitoring": true,
+    "hotkey": true,
+    "secureInput": false,
+    "escapeShortcut": {
+      "registered": true,
+      "error": 0
+    },
+    "shortcutHotkey": {
+      "registered": false,
+      "error": 0
+    }
+  }
+}
