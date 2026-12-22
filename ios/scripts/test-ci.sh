@@ -36,12 +36,13 @@ build=(xcodebuild -project Operator.xcodeproj -destination "id=$sim"
 # DictationLifecycleTests talk to a local fixture on an ephemeral port.
 python3 scripts/dictation-fixture.py --port 0 --ready-file "$ready" &
 fixture_pid=$!
-for _ in {1..100}; do
-    [[ -s $ready ]] && break
+# Python can spend tens of seconds resolving the loopback hostname during bind.
+deadline=$((SECONDS + 90))
+while [[ ! -s $ready && $SECONDS -lt $deadline ]]; do
     kill -0 "$fixture_pid"
     sleep 0.1
 done
-[[ -s $ready ]] || { echo 'Dictation fixture did not start.' >&2; exit 1; }
+[[ -s $ready ]] || { echo 'Dictation fixture did not start within 90 seconds.' >&2; exit 1; }
 
 # Operator's test action runs DeviceUITests. Only run the harness unit tests.
 TEST_RUNNER_OPERATOR_FIXTURE_PORT=$(cat "$ready") \
