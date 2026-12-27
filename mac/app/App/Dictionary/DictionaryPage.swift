@@ -45,6 +45,10 @@ struct DictionaryPage: View {
                     KitSwitch("Use dictionary", isOn: $model.dictionaryEnabled).disabled(busy)
                 }
                 if dictionary.enabled {
+                    KitRow("Learn from corrections",
+                           detail: "After pasting, notice when you fix a word in the same field. Checked on this Mac only.") {
+                        KitSwitch("Learn from corrections", isOn: $model.settings.learnFromCorrections)
+                    }
                     KitRow("Show", detail: listing.hint) {
                         KitPicker(selection: Binding(get: { filter }, set: choose),
                                   options: listing.options.map { ($0.filter, "\($0.title)  \($0.count)") })

@@ -4,10 +4,10 @@ import ApplicationServices
 /// LaunchServices can know the frontmost app's bundle but return -1 for its PID
 /// (seen for TextEdit in the build VM). Never store that sentinel as a paste target.
 enum FrontmostPID {
-    static func current() -> pid_t? {
+    static func current(timeout: Float = 0.2) -> pid_t? {
         resolve(workspacePID: NSWorkspace.shared.frontmostApplication?.processIdentifier) {
             let system = AXUIElementCreateSystemWide()
-            AXUIElementSetMessagingTimeout(system, 0.2)
+            AXUIElementSetMessagingTimeout(system, timeout)
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value) == .success,
                   let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }

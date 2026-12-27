@@ -176,6 +176,9 @@ public final class DictationCoordinator {
     @ObservationIgnored var stopAfterArm = false
     @ObservationIgnored var recordingSession = false
     @ObservationIgnored var pastePending: String?
+    /// The paste operator-native may report a correction for, and the run it came from. Only the
+    /// newest paste is watched.
+    @ObservationIgnored var watchedPaste: (requestId: String, runId: String)?
     @ObservationIgnored var activeCommand = false
     @ObservationIgnored private var quitCompletion: (() -> Void)?
     public private(set) var isQuitting = false
@@ -299,6 +302,11 @@ public final class DictationCoordinator {
     @discardableResult
     func trySend(_ request: SpeechRequest) -> Bool {
         do { try channel.send(.speech, line: Self.line(request)); return true } catch { return false }
+    }
+
+    @discardableResult
+    func trySend(_ request: NativeRequest) -> Bool {
+        do { try channel.send(.native, line: Self.line(request)); return true } catch { return false }
     }
 
     private static func line<Request: Encodable>(_ request: Request) -> String {
@@ -745,6 +753,10 @@ public final class DictationCoordinator {
     // MARK: Settings
 
     private func settingsChanged(from old: DictationSettings) {
+        if old.watchesCorrections && !settings.watchesCorrections {
+            watchedPaste = nil
+            trySend(.cancelCorrectionWatch)
+        }
         if settings.screenContext && !old.screenContext { send(.prepareScreenContext) }
         if settings.microphone != old.microphone { send(.prepareMicrophone(.init(microphone: settings.microphone))) }
         if settings.openAI != old.openAI || settings.server != old.server {

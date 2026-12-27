@@ -110,7 +110,7 @@ enum CursorReader {
         return ctx.isEmpty ? nil : ctx
     }
 
-    private static func stringForRange(_ element: AXUIElement, location: Int, length: Int) -> String? {
+    static func stringForRange(_ element: AXUIElement, location: Int, length: Int) -> String? {
         guard length > 0 else { return "" }
         var range = CFRange(location: location, length: length)
         guard let axRange = AXValueCreate(.cfRange, &range) else { return nil }

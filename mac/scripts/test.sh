@@ -48,6 +48,9 @@ helper_tests() {
   swiftc native/Sources/OperatorNative/ProductIdentity.swift native/Sources/OperatorNative/PasteCheck.swift native/Sources/OperatorNative/CursorInsertion.swift native/Sources/OperatorNative/CursorContext.swift scripts/test-cursor-insertion.swift -o "$task_clipboard_test"
   "$task_clipboard_test"
 
+  swiftc native/Sources/OperatorNative/ProductIdentity.swift native/Sources/OperatorNative/PasteCheck.swift native/Sources/OperatorNative/CursorInsertion.swift native/Sources/OperatorNative/CursorContext.swift native/Sources/OperatorNative/FrontmostPID.swift native/Sources/OperatorNative/CorrectionWatcher.swift scripts/test-correction-watcher.swift -o "$task_clipboard_test"
+  "$task_clipboard_test"
+
   swiftc native/Sources/OperatorNative/PauseRule.swift scripts/test-pause-rule.swift -o "$task_clipboard_test"
   "$task_clipboard_test"
   if [[ -x src-tauri/binaries/operator-native && -d src-tauri/binaries/silero-vad ]]; then

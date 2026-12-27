@@ -1,6 +1,6 @@
 # Privacy
 
-Operator turns speech into text. Updated 13 December 2026.
+Operator turns speech into text. Updated 27 December 2026.
 
 - **Dictation runs on your Mac by default.** Choose a provider in Settings → Remote transcription to send audio off this Mac.
 - **OpenAI GPT Transcribe.** Both modes send audio to OpenAI while you dictate, even if you later cancel or hide previews. Standard transcribes each phrase when you pause or stop. Live transcribes as you speak. Operator opens a new connection for each recording. It also receives active Dictionary spellings for the current app and the English preference if set. Your OpenAI API account pays for usage. Operator sends no screen text, clipboard contents, transcripts from other recordings, Dictionary notes or Operator account details to OpenAI. Cleanup runs locally. Commands and calibration do not use OpenAI.
@@ -36,3 +36,13 @@ suggestion saves only a hash of the spelling pair and app scope in the local arc
 Accepting it adds an editable dictionary spelling or app-specific phrase. As with manual
 entries, the selected cleanup model can use those spellings when you dictate, including
 on your Operator server if you enabled it.
+
+**Learn from corrections** is off until you turn it on in Dictionary. It then notices when you
+fix a misheard word right after Operator pastes a dictation:
+
+- **When it looks.** Shortly after the paste, then about 3, 7 and 12 seconds later, and once more 1.2 seconds after it sees an edit. Then it stops. It also stops when you start another dictation, or turn off this setting or the dictionary, or when the pasted text is gone, for example after Undo.
+- **What it reads.** The pasted text and up to 40 characters on either side, through macOS Accessibility. If the paste replaces selected text, Operator also looks once at that text, up to 40 characters past the length of the paste, so that it does not mistake your own words for a correction after Undo. It does not record keystrokes or read window titles.
+- **Where it looks.** Only the same text field that received the paste. Before every read Operator checks that the same app and the same field still have focus. If you switch to another field or app, even briefly and even within one app, it stops for good. It never reads password fields, or anything while macOS secure input is on. It skips terminals and Operator itself.
+- **What it keeps.** Operator compares the text in memory and discards the surrounding text at once. Only a change of one or two words inside the pasted text is saved: the pasted words, your words, the app and the time. Other edits are ignored, including numbers, text you type before or after it, and replaced text that Undo brings back as it was. The surrounding text is never saved, logged or sent anywhere.
+- **Where it goes.** The change is saved in the local archive as an observed edit, with what the recognizer heard. It is not uploaded. It is kept apart from your review corrections and is never treated as an approved label. Deleting the transcription deletes it too.
+- **What it does.** The same fix in two dictations can appear as a suggestion in Dictionary. Nothing is added until you accept it.

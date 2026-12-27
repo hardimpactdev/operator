@@ -55,6 +55,7 @@ extension DictationSettings {
         layout = DictationLayoutMode(rawValue: settings.layout.rawValue) ?? .apps
         layoutApps = settings.layoutApps.map(\.id)
         self.dictionaryEnabled = dictionaryEnabled
+        learnFromCorrections = settings.learnFromCorrections
         postProcessing = settings.cleanupEnabled ? settings.cleanupEngine.model(memoryBytes: memoryBytes) : "none"
         speechModel = settings.speechEngine.rawValue
         language = settings.language.rawValue
