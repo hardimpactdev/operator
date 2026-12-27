@@ -20,12 +20,19 @@ page shows the mishearing, intended spelling, recording count and apps before yo
 - **Add phrase** adds a more specific phrase for the app where the correction recurred.
   For example, “V dev server” can suggest “Vite dev server” when Vite is in the dictionary.
   The single letter “V” does not become an alias.
+- **Add word** adds a word the dictionary lacks: for the app where every correction was made, or for
+  every app when they came from several. What was heard becomes a variant, unless only the case differed.
 - **Dismiss** hides that suggestion for the same scope on this Mac.
 
 The suggestion uses the latest saved recognition edit for each recording. Older reviews,
 formatting edits, drafts, unchanged approvals and interrupted recordings do not count.
 Deleting a recording or marking recognition correct withdraws its evidence. Accepted
 spellings remain ordinary editable dictionary entries. No recording is changed.
+
+Corrections made to pasted text in another app can count too. They are stored apart from reviews, and
+nothing records them yet. Several corrections of one recording count once, and an explicit review wins.
+Edits that only swap common words (“send” → “sent”), rewrites, and capitals at the start of a sentence
+do not produce new words.
 
 ## Original prototype
 

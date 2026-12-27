@@ -721,11 +721,20 @@ mod tests {
     fn no_answer_times_out_and_asks_again_next_time() {
         let (gate, asked, _) = gate(Answer::Allow, Duration::from_secs(10));
         gate.set_timeout(Duration::from_millis(100));
+        // The prompt closes on its own thread, after the request gave up. Until then a request joins it.
+        let closed = || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while gate.state.lock().unwrap().open.is_some() {
+                assert!(Instant::now() < deadline, "the prompt stayed open");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
         let start = Instant::now();
         assert_eq!(gate.admit("http://tool.test", "start dictation"), Err(Refusal::TimedOut));
         assert!(start.elapsed() >= Duration::from_millis(100) && start.elapsed() < Duration::from_secs(2));
-        std::thread::sleep(Duration::from_millis(100));
+        closed();
         assert_eq!(gate.admit("http://tool.test", "start dictation"), Err(Refusal::TimedOut));
+        closed();
         assert_eq!(asked.lock().unwrap().len(), 2);
         assert!(gate.settings().0.is_empty());
     }

@@ -290,6 +290,15 @@ enum MacDemo {
                                         spellingReview: archive.detail(run.id)?.faults.last?.id)
                 } catch { DemoStorage.fail("Could not prepare spelling corrections") }
             }
+            // A word the dictionary lacks, corrected after pasting.
+            for index in 0..<2 {
+                let run = Run(id: "observed-\(index)", text: "Ask Hauser about it", mode: .dictation,
+                              appId: "com.apple.Terminal", appName: "Terminal")
+                do {
+                    try archive.save(run)
+                    try archive.recordObservedEdit(runId: run.id, pasted: "Hauser", edited: "Hauzer", app: nil)
+                } catch { DemoStorage.fail("Could not prepare observed corrections") }
+            }
         }
         history.refreshFaults()
         let dictionary = DictionaryModel(store: store, state: empty ? DictionaryState() : dictionaryState())

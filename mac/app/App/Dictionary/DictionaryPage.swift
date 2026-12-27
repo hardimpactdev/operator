@@ -86,18 +86,19 @@ struct DictionaryPage: View {
                     }
                 }
                 if !visible.isEmpty {
-                    KitGroup("Suggested spellings", footer: "Based on recognition corrections you saved on this Mac. Adding a spelling lets cleanup consider it in context.") {
+                    KitGroup("Suggestions", footer: "Based on corrections you made on this Mac. Adding a spelling lets cleanup consider it in context.") {
                         ForEach(visible) { item in
-                            KitRow("“\(item.heard)” → “\(item.term)”", detail: suggestionDetail(item)) {
+                            KitRow(item.heard == item.term ? "“\(item.term)”" : "“\(item.heard)” → “\(item.term)”", detail: suggestionDetail(item)) {
                                 HStack(spacing: 8) {
                                     Button("Dismiss") { respond(to: item, accept: false) }
                                         .buttonStyle(.kit)
                                         .accessibilityLabel("Dismiss suggestion for \(item.heard)")
-                                    Button(item.newPhraseIn == nil ? "Add spelling" : "Add phrase") {
+                                    Button(item.acceptTitle) {
                                         respond(to: item, accept: true)
                                     }
                                     .buttonStyle(.kitPrimary)
-                                    .accessibilityLabel("Add \(item.heard) as a possible match for \(item.term)")
+                                    .accessibilityLabel(item.isNewWord ? "Add \(item.term) to the dictionary"
+                                                        : "Add \(item.heard) as a possible match for \(item.term)")
                                 }
                             }
                         }
@@ -115,7 +116,7 @@ struct DictionaryPage: View {
     }
 
     private func suggestionDetail(_ item: DictionarySuggestion) -> String {
-        let apps = item.apps.map { item.newPhraseIn?.name ?? dictionary.appName($0) }
+        let apps = item.apps.map { item.addedIn?.name ?? dictionary.appName($0) }
         return "\(item.count) recordings · " + (apps.isEmpty ? "Every app" : apps.joined(separator: ", "))
     }
 
@@ -129,7 +130,7 @@ struct DictionaryPage: View {
         } catch {
             guard !Task.isCancelled else { return }
             suggestions = []
-            suggestionError = "Could not read spelling suggestions."
+            suggestionError = "Could not read dictionary suggestions."
         }
     }
 

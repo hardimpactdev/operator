@@ -49,6 +49,18 @@ public final class TranscriptArchive: @unchecked Sendable {
         public var source: Source
         public var created: String
     }
+    /// A correction the user made to pasted text in another app. Local evidence for Dictionary
+    /// suggestions only: never a review label, and never shown as one.
+    public struct ObservedEdit: Identifiable, Codable, Hashable, Sendable {
+        public var id: String
+        /// The recognizer's own words where they are certain, else the pasted ones.
+        public var heard: String
+        /// The span as Operator pasted it, before the user's edit.
+        public var pasted: String
+        public var edited: String
+        public var app: AppRef?
+        public var created: String
+    }
     public struct Detail: Sendable {
         public var run: Run
         public var stages: [Entry]
@@ -87,6 +99,8 @@ public final class TranscriptArchive: @unchecked Sendable {
         try execute("CREATE INDEX IF NOT EXISTS corrections_run ON corrections(run, sequence)")
         try execute("CREATE TABLE IF NOT EXISTS faults (sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL, json BLOB NOT NULL)")
         try execute("CREATE INDEX IF NOT EXISTS faults_run ON faults(run, sequence)")
+        try execute("CREATE TABLE IF NOT EXISTS observed_edits (sequence INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL, json BLOB NOT NULL)")
+        try execute("CREATE INDEX IF NOT EXISTS observed_edits_run ON observed_edits(run, sequence)")
         try execute("CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY)")
         try execute("CREATE TABLE IF NOT EXISTS pending (id TEXT PRIMARY KEY, json BLOB NOT NULL)")
         try execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY)")
@@ -272,16 +286,45 @@ public final class TranscriptArchive: @unchecked Sendable {
         }
     }
 
-    func recognitionFaultID(_ id: String) throws -> String? {
+    /// Keeps an edit the user made to a pasted span. Returns false, and stores nothing, for a missing
+    /// or deleted run and for an edit that changes no word.
+    @discardableResult
+    public func recordObservedEdit(runId id: String, pasted: String, edited: String, app: AppRef?) throws -> Bool {
         try synchronized {
-            let latest: [Fault] = try rows("SELECT json FROM faults WHERE run=? ORDER BY sequence DESC LIMIT 1", id)
-            guard let mark = latest.first, mark.source.isWrong(.recognition) else { return nil }
-            return mark.id
+            guard let run = try run(id: id), try !isDeleted(id) else { return false }
+            let change = SpokenWords.change(SpokenWords.tokens(pasted), SpokenWords.tokens(edited))
+            guard !change.old.isEmpty, !change.new.isEmpty else { return false }
+            let stages: [Entry] = try rows("SELECT json FROM stages WHERE run=? ORDER BY sequence", id)
+            let raw = stages.compactMap { Self.cohereOutput($0) }.uniqued()
+            let edit = ObservedEdit(id: UUID().uuidString,
+                                    heard: SpokenWords.heard(pasted: pasted, edited: edited, in: run.text, raw: raw) ?? pasted,
+                                    pasted: pasted, edited: edited, app: app ?? run.app,
+                                    created: DictationRules.isoString(Date()))
+            try execute("INSERT INTO observed_edits(run,json) VALUES (?,?)", [id], data: encoder.encode(edit))
+            return true
+        }
+    }
+    public func observedEdits(_ id: String) throws -> [ObservedEdit] {
+        try synchronized { try rows("SELECT json FROM observed_edits WHERE run=? ORDER BY sequence", id) }
+    }
+    /// A completed recognition call's raw text. Other speech models and later rules do not count.
+    private static func cohereOutput(_ entry: Entry) -> String? {
+        guard let fields = entry.fields.object, fields["stage"]?.string == "recognition",
+              (fields["status"]?.string ?? "completed") == "completed",
+              (fields["model"]?.string ?? "cohere").hasPrefix("cohere") else { return nil }
+        return fields["output"]?.string.flatMap { $0.isJSBlank ? nil : $0 }
+    }
+
+    /// The marks since recognition was last marked wrong, oldest first. Empty when it is not.
+    func recognitionFaultIDs(_ id: String) throws -> [String] {
+        try synchronized {
+            let marks: [Fault] = try rows("SELECT json FROM faults WHERE run=? ORDER BY sequence DESC", id)
+            return marks.prefix { $0.source.isWrong(.recognition) }.map(\.id).reversed()
         }
     }
 
-    /// Read only the latest recognition correction per recording. A new review,
-    /// changed fault or deletion must also withdraw the old evidence.
+    /// Read only the latest recognition correction per recording, and the edits observed in other
+    /// apps. A new review, changed fault or deletion must also withdraw the old evidence.
     public func dictionarySuggestions(in state: DictionaryState) throws -> [DictionarySuggestion] {
         guard state.enabled else { return [] }
         let evidence: [DictionarySuggestion.Evidence] = try synchronized {
@@ -306,15 +349,36 @@ public final class TranscriptArchive: @unchecked Sendable {
                 let run = try value(stmt, column: 1, as: Run.self)
                 guard !correction.approvedUnchanged, let original = run.extra["recognition"]?.string,
                       run.extra["interrupted"] == nil else { continue }
-                let app = run.appId.map { AppRef(id: $0, name: run.appName ?? $0) }
-                result.append(.init(run: run.id, app: app, original: original, corrected: correction.target))
+                result.append(.init(run: run.id, app: run.app, original: original, corrected: correction.target))
             }
-            return result
+            return try result + observedEvidence()
         }
         let proposals = DictionarySuggestion.proposals(evidence, in: state)
         return try synchronized {
             try proposals.filter { try !exists("SELECT 1 FROM metadata WHERE key=?", ["dismissed:" + $0.id]) }
         }
+    }
+
+    /// Newest first: a later edit of the same words in one recording replaces an earlier one.
+    /// Marking the transcription correct withdraws its edits.
+    private func observedEvidence() throws -> [DictionarySuggestion.Evidence] {
+        let stmt = try statement("""
+            SELECT o.json, r.json FROM observed_edits o JOIN runs r ON r.id=o.run
+            WHERE NOT EXISTS (SELECT 1 FROM deleted WHERE id=o.run)
+            AND IFNULL((SELECT json_extract(CAST(f.json AS TEXT), '$.source') FROM faults f
+                        WHERE f.run=o.run ORDER BY f.sequence DESC LIMIT 1), '') <> 'neither'
+            ORDER BY o.sequence DESC
+            """)
+        defer { sqlite3_finalize(stmt) }
+        var result: [DictionarySuggestion.Evidence] = []
+        while try step(stmt) {
+            let edit = try value(stmt, column: 0, as: ObservedEdit.self)
+            let run = try value(stmt, column: 1, as: Run.self)
+            guard run.extra["interrupted"] == nil else { continue }
+            result.append(.init(run: run.id, app: edit.app, original: edit.heard, corrected: edit.edited,
+                                observed: .init(pasted: edit.pasted, delivered: run.text)))
+        }
+        return result
     }
 
     public func dismiss(_ suggestion: DictionarySuggestion) throws {
@@ -359,7 +423,7 @@ public final class TranscriptArchive: @unchecked Sendable {
                 if unlink(file.path) != 0, errno != ENOENT { throw ArchiveError("Could not delete recording: \(String(cString: strerror(errno)))") }
             }
             try transaction {
-                for table in ["stages", "corrections", "faults"] { try execute("DELETE FROM \(table) WHERE run=?", [id]) }
+                for table in ["stages", "corrections", "faults", "observed_edits"] { try execute("DELETE FROM \(table) WHERE run=?", [id]) }
                 try execute("DELETE FROM pending WHERE id=?", [id])
                 try execute("DELETE FROM runs WHERE id=?", [id])
             }
@@ -427,4 +491,8 @@ public final class TranscriptArchive: @unchecked Sendable {
 public struct ArchiveError: Error, CustomStringConvertible, Sendable {
     public let description: String
     public init(_ description: String) { self.description = description }
+}
+
+private extension Run {
+    var app: AppRef? { appId.flatMap { $0.isEmpty ? nil : AppRef(id: $0, name: appName ?? $0) } }
 }
