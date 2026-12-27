@@ -57,8 +57,8 @@ enum SpokenWords {
     // MARK: Raw recognition
 
     /// What the recognizer wrote where `text` has the changed words of `pasted`, with the unchanged
-    /// words of `pasted` around it. Nil unless the words directly before and after the change fix one
-    /// place in the raw output, and every output that has that place agrees.
+    /// words of `pasted` around it. Nil unless an output has both neighbours of the change around one
+    /// to three words, and no output that may cover the same place says otherwise.
     static func heard(pasted: String, edited: String, in text: String, raw outputs: [String]) -> String? {
         let span = tokens(pasted)
         let change = change(span, tokens(edited)).old
@@ -69,36 +69,78 @@ enum SpokenWords {
         let final = [start] + tokens(text).map { $0.lowercased() } + [end]
         let places = occurrences(of: span.map { $0.lowercased() }, in: final)
         guard places.count == 1, let place = places.first else { return nil }
-        let lower = place + change.lowerBound, upper = place + change.upperBound
+        let gap = (place + change.lowerBound)..<(place + change.upperBound)
+        let elsewhere = gaps(in: final, like: gap, of: final).filter { !$0.overlaps(gap) }
 
         var found: [String: String] = [:]
+        var raws: [[String]] = []
         for output in outputs {
             let words = tokens(output)
             let raw = (whole ? [start] : []) + words.map { $0.lowercased() } + (whole ? [end] : [])
-            guard let from = anchor(final, raw, at: lower, before: true),
-                  let to = anchor(final, raw, at: upper, before: false) else { continue }
-            guard from < to, to - from <= 3 else { return nil }
-            let offset = whole ? 1 : 0
-            let match = words[(from - offset)..<(to - offset)]
-            guard contiguous(match), sameWords(match.map { $0.lowercased() }, Array(final[lower..<upper])) else { return nil }
-            let heard = match.joined(separator: " ")
-            found[heard.lowercased()] = heard
+            raws.append(raw)
+            for candidate in gaps(in: raw, like: gap, of: final) {
+                let context = shared(raw, candidate, final, gap)
+                // The same neighbours can stand around another word of the text.
+                if elsewhere.contains(where: { other in
+                    shared(raw, candidate, final, other) + (raw[candidate] == final[other] ? other.count : 0) > context
+                }) { continue }
+                let offset = whole ? 1 : 0
+                let match = words[(candidate.lowerBound - offset)..<(candidate.upperBound - offset)]
+                guard contiguous(match), sameWords(Array(raw[candidate]), Array(final[gap])) else { return nil }
+                let heard = match.joined(separator: " ")
+                found[heard.lowercased()] = heard
+            }
         }
-        guard found.count == 1, let match = found.values.first else { return nil }
+        guard found.count == 1, let (key, match) = found.first else { return nil }
+        // An output can end, or differ, right beside the word. It must not contradict the match.
+        let heard = tokens(key).map(String.init)
+        func mirrored(_ words: [String]) -> [String] { words.reversed().map { String($0.reversed()) } }
+        let after = Array(final[gap.upperBound...]), before = Array(final[..<gap.lowerBound])
+        for raw in raws where contradicts(raw, before: before, heard: heard, after: after)
+            || contradicts(mirrored(raw), before: mirrored(after), heard: mirrored(heard), after: mirrored(before)) { return nil }
         return pasted[..<span[change.lowerBound].startIndex] + match + pasted[span[change.upperBound - 1].endIndex...]
     }
 
-    /// The raw position beside the shortest context that occurs once in both texts.
-    private static func anchor(_ final: [String], _ raw: [String], at index: Int, before: Bool) -> Int? {
-        for size in 1...8 {
-            let range = before ? (index - size)..<index : index..<(index + size)
-            guard range.lowerBound >= 0, range.upperBound <= final.count else { return nil }
-            let context = final[range]
-            let matches = occurrences(of: context, in: raw)
-            guard let match = matches.first else { return nil }
-            if matches.count == 1, occurrences(of: context, in: final).count == 1 { return before ? match + size : match }
+    /// One to three words of `text` between the two words around `gap` in `final`.
+    private static func gaps(in text: [String], like gap: Range<Int>, of final: [String]) -> [Range<Int>] {
+        guard gap.lowerBound > 0, gap.upperBound < final.count else { return [] }
+        let left = final[gap.lowerBound - 1], right = final[gap.upperBound]
+        return text.indices.filter { $0 > 0 && text[$0 - 1] == left }.compactMap { lower in
+            guard let upper = text[lower...].dropFirst().prefix(3).firstIndex(of: right),
+                  !text[lower..<upper].contains(left) else { return nil }
+            return lower..<upper
         }
-        return nil
+    }
+
+    /// How many words around two gaps are the same, counted outwards.
+    private static func shared(_ a: [String], _ gap: Range<Int>, _ b: [String], _ other: Range<Int>) -> Int {
+        zip(a[..<gap.lowerBound].reversed(), b[..<other.lowerBound].reversed()).prefix(while: ==).count
+            + zip(a[gap.upperBound...], b[other.upperBound...]).prefix(while: ==).count
+    }
+
+    /// Whether `raw` reaches the word from its left and then has something other than `heard`. The
+    /// words may belong to another place of the text, if they fit there better.
+    private static func contradicts(_ raw: [String], before: [String], heard: [String], after: [String]) -> Bool {
+        /// Words that agree. An output can stop in the middle of its last word.
+        func agreeing(_ words: ArraySlice<String>, _ expected: some Collection<String>) -> Int {
+            zip(words.indices, expected).prefix { index, word in
+                words[index] == word || (index == raw.count - 1 && word.hasPrefix(words[index]))
+            }.count
+        }
+        func reach(_ index: Int, _ text: some BidirectionalCollection<String>) -> Int {
+            zip(raw[..<index].reversed(), text.reversed()).prefix(while: ==).count
+        }
+        let final = before + heard + after
+        return raw.indices.contains { index in
+            guard index > 0, raw[index - 1] == before.last else { return false }
+            let words = raw[index...]
+            guard agreeing(words, heard) < min(words.count, heard.count) else { return false }
+            let here = reach(index, before)
+            return !final.indices.contains { other in
+                other != before.count && other > 0 && final[other - 1] == raw[index - 1]
+                    && reach(index, final[..<other]) + agreeing(words, final[other...]) > here
+            }
+        }
     }
 
     /// Between two anchors, one word stands for one word. A split or merged word ("design kit",

@@ -38,29 +38,52 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The words one row changes, as ranges of its original and corrected tokens.
+    /// Words one row changes, as ranges of its original and corrected tokens.
     private struct Change {
         let raw: [Substring]
         let target: [Substring]
         let old: Range<Int>
         let new: Range<Int>
-        /// The delivered words differ from the edited ones only in case.
-        var caseOnly = false
+        /// The words the user saw differ from the corrected ones only in case.
+        let caseOnly: Bool
+        /// The first word opens a sentence, where a capital says nothing about the word.
+        let opening: Bool
 
-        init(_ row: Evidence) {
-            raw = tokens(row.original)
-            target = tokens(row.corrected)
-            guard let observed = row.observed else {
-                (old, new) = edit(raw.map { $0.lowercased() }, target.map { $0.lowercased() })
-                return
+        /// One change of words, or each separate change of case.
+        static func all(_ row: Evidence) -> [Change] {
+            let raw = tokens(row.original), target = tokens(row.corrected)
+            // The user of another app edited the pasted words. Read the same place in what was heard,
+            // which can already equal the edited word when cleanup was what changed it.
+            let seen = row.observed.map { tokens($0.pasted) } ?? raw
+            let change = SpokenWords.change(seen, target)
+            let opens = opening(row, seen: seen, target: target)
+            func make(_ old: Range<Int>, _ new: Range<Int>, caseOnly: Bool) -> Change {
+                Change(raw: raw, target: target, old: old, new: new, caseOnly: caseOnly,
+                       opening: target.indices.contains(new.lowerBound) && opens(new.lowerBound))
             }
-            // The user edited the pasted words. Read the same place in what was heard, which can
-            // already equal the edited word when cleanup was what changed it.
-            let pasted = tokens(observed.pasted)
-            let change = SpokenWords.change(pasted, target)
-            new = change.new
-            old = change.old.lowerBound..<max(change.old.lowerBound, raw.count - (pasted.count - change.old.upperBound))
-            caseOnly = pasted[change.old].map { $0.lowercased() } == target[change.new].map { $0.lowercased() }
+            let caseOnly = !change.old.isEmpty && seen[change.old].map { $0.lowercased() } == target[change.new].map { $0.lowercased() }
+            guard caseOnly, raw.count == seen.count else {
+                let end = raw.count - (seen.count - change.old.upperBound)
+                return [make(change.old.lowerBound..<max(change.old.lowerBound, end), change.new, caseOnly: caseOnly)]
+            }
+            // "use openai" → "Use OpenAI" also starts a sentence. Keep the name.
+            let changed = change.new.filter { seen[$0] != target[$0] && !opens($0) }
+            var runs: [Range<Int>] = []
+            for index in changed {
+                if let last = runs.last, last.upperBound == index { runs[runs.count - 1] = last.lowerBound..<(index + 1) }
+                else { runs.append(index..<(index + 1)) }
+            }
+            return runs.map { make($0, $0, caseOnly: true) }
+        }
+
+        /// Looks a pasted word up in the delivered text. A word it cannot place may open a sentence.
+        private static func opening(_ row: Evidence, seen: [Substring], target: [Substring]) -> (Int) -> Bool {
+            guard let observed = row.observed else { return { SpokenWords.opensSentence(target[$0]) } }
+            let text = tokens(observed.delivered)
+            let places = SpokenWords.occurrences(of: seen.map(String.init), in: text.map(String.init))
+            return { index in
+                places.isEmpty || places.contains { !text.indices.contains($0 + index) || SpokenWords.opensSentence(text[$0 + index]) }
+            }
         }
     }
 
@@ -108,12 +131,16 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
     /// Editing another part of an old review must not confirm an inherited spelling.
     static func editedSpelling(_ draft: TranscriptReviewDraft) -> Bool {
         guard let original = draft.original else { return false }
-        let target = tokens(draft.text).map { $0.lowercased() }
-        let change = edit(tokens(original).map { $0.lowercased() }, target)
+        let from = tokens(original), target = tokens(draft.text)
+        let change = SpokenWords.change(from, target)
         guard !change.old.isEmpty, !change.new.isEmpty else { return false }
         guard let previous = draft.saved else { return true }
-        let revised = edit(tokens(previous.target).map { $0.lowercased() }, target)
-        return revised.new == change.new
+        let last = tokens(previous.target)
+        // Changing only the case of an already corrected word does not confirm the word.
+        if from[change.old].map({ $0.lowercased() }) != target[change.new].map({ $0.lowercased() }) {
+            return edit(last.map { $0.lowercased() }, target.map { $0.lowercased() }).new == change.new
+        }
+        return SpokenWords.change(last, target).new == change.new
     }
 
     /// Only common words before and after: the user changed the text, not a misheard name.
@@ -126,18 +153,31 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
         SpokenWords.related(heard.joined(separator: " "), term.joined(separator: " ")) && !revised(heard, term, common)
     }
 
+    /// Whether an edit can teach how an existing word is heard. `heard` and `term` include unchanged
+    /// words around the edit; those make a short word ("feed" → "Vite") certain, never a long one.
+    private static func isVariant(_ change: Change, heard: String, term: String) -> Bool {
+        let old = change.raw[change.old].joined(separator: " "), new = change.target[change.new].joined(separator: " ")
+        return SpokenWords.related(old, new) || (max(old.count, new.count) <= 4 && SpokenWords.related(heard, term))
+    }
+
+    /// Whether the user typed a Dictionary name just as it is stored. "Operator" at the start of a
+    /// sentence can also be the common word.
+    private static func typedName(_ change: Change, _ base: String) -> Bool {
+        let name = tokens(base)
+        return base != base.lowercased() && change.target[change.new].allSatisfy(name.contains)
+            && (!change.opening || base.dropFirst().contains(where: \.isUppercase))
+    }
+
     /// Whether an edit gives a word the Dictionary could learn, instead of a revision of the text.
-    private static func isNewWord(_ change: Change, _ row: Evidence, names: [String: String], common: CommonWords) -> Bool {
+    private static func isNewWord(_ change: Change, names: [String: String], common: CommonWords) -> Bool {
         let from = change.raw.map { $0.lowercased() }, to = change.target.map { $0.lowercased() }
         let old = from[change.old], new = to[change.new]
         // A phrase around an existing word is that word's business.
         guard contiguous(change.raw[change.old]), contiguous(change.target[change.new]),
               new.allSatisfy({ names[$0] == nil }), new.contains(where: { $0.contains(where: \.isLetter) }) else { return false }
         if change.caseOnly {
-            let pasted = row.observed.map { tokens($0.pasted) } ?? []
-            return zip(pasted[change.new], change.target[change.new]).allSatisfy { was, now in
-                was == now || namelike(now, common)
-            } && !opensSentence(change, row) && SpokenWords.related(old.joined(separator: " "), new.joined(separator: " "))
+            return !change.opening && change.target[change.new].allSatisfy { namelike($0, common) }
+                && SpokenWords.related(old.joined(separator: " "), new.joined(separator: " "))
         }
         guard misheard(old, new, common) else { return false }
         if old.count == new.count {
@@ -156,15 +196,6 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
         return word.contains(where: \.isLowercase) || !common.contains(word.lowercased())
     }
 
-    /// Looks a pasted word up in the delivered text. A word it cannot place may open a sentence.
-    private static func opensSentence(_ change: Change, _ row: Evidence) -> Bool {
-        let index = change.new.lowerBound
-        guard let observed = row.observed else { return SpokenWords.opensSentence(change.target[index]) }
-        let text = tokens(observed.delivered), span = tokens(observed.pasted).map(String.init)
-        let places = SpokenWords.occurrences(of: span, in: text.map(String.init))
-        return places.isEmpty || places.contains { SpokenWords.opensSentence(text[$0 + index]) }
-    }
-
     /// Manual rows come first: an explicit review outranks an observed edit of the same words.
     static func proposals(_ rows: [Evidence], in state: DictionaryState, common: CommonWords? = .bundled) -> [Self] {
         guard state.enabled, rows.count >= 2 else { return [] }
@@ -175,8 +206,11 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
         var apps: [String: AppRef] = [:]
         var claims: [Claim: String] = [:]
         var words: [Pair: NewWord] = [:]
-        for row in rows {
-            let change = Change(row)
+        /// Reviews too far from what was heard to teach a spelling. They still contradict another one.
+        var rejected: Set<Pair> = []
+        /// The narrower phrases found in the same edits as a word's variant.
+        var phrases: [Pair: Set<Pair>] = [:]
+        for row in rows { for change in Change.all(row) {
             let raw = change.raw
             let target = change.target
             let from = raw.map { $0.lowercased() }
@@ -186,7 +220,7 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
             let prefix = change.old.lowerBound
             let suffix = from.count - change.old.upperBound
             guard (1...3).contains(old.count), (1...3).contains(new.count),
-                  Set(old).isDisjoint(with: new) || (row.observed != nil && old == new),
+                  Set(old).isDisjoint(with: new) || old == new,
                   old.contains(where: { $0.contains(where: \.isLetter) }) else { continue }
             let claim = Claim(run: row.run, heard: old.joined(separator: " "))
             let corrected = new.joined(separator: " ")
@@ -214,24 +248,21 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
             // with the second word the reviewer typed.
             let joined = old.count == 1 && new.count == 2 && from[prefix].hasSuffix(to[prefix + 1])
             guard let base = match?.term ?? (joined ? names[to[prefix]] : nil) else {
-                guard let common, isNewWord(change, row, names: names, common: common) else { continue }
+                guard let common, isNewWord(change, names: names, common: common) else { continue }
                 words[Pair(term: corrected, heard: claim.heard, appID: nil), default: NewWord()]
-                    .add(target[change.new].joined(separator: " "), inside: !opensSentence(change, row), row: row)
+                    .add(target[change.new].joined(separator: " "), inside: !change.opening, row: row)
                 continue
             }
-            // One common word for another is a revision ("send" → "sent"), unless the word is a
-            // Dictionary name: chosen in Review, or typed in the other app exactly as it is stored.
-            let name = base != base.lowercased()
-            if row.observed != nil {
-                let typed = name && target[change.new].allSatisfy { base.contains($0) }
-                guard let common, SpokenWords.related(claim.heard, corrected),
-                      typed || !revised(old, new, common) else { continue }
-            } else if !name, let common, revised(old, new, common) { continue }
+            // One common word for another is a revision ("send" → "sent"), unless the user typed a
+            // Dictionary name. Without the word list, only a review is certain enough.
+            if let common { guard typedName(change, base) || !revised(old, new, common) else { continue } }
+            else if row.observed != nil { continue }
             let scope = DictionaryWords.appsOf(state.apps, base)
             guard scope.isEmpty || row.app.map({ scope.contains($0.id) }) == true else { continue }
             if let match {
                 guard names[match.heard] == nil, !variants.contains(match.heard) else { continue }
-                evidence[match, default: []].insert(row.run)
+                if isVariant(change, heard: match.heard, term: match.term) { evidence[match, default: []].insert(row.run) }
+                else if row.observed == nil { rejected.insert(match) }
             }
 
             // If the same following words recur, prefer the narrower phrase to
@@ -244,14 +275,15 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
                   target[context].allSatisfy({ $0.count >= 3 && $0.allSatisfy(\.isLetter) }) else { continue }
             let term = base + " " + target[context].joined(separator: " ")
             let heard = from[heardRange].joined(separator: " ")
-            guard names[term.lowercased()] == nil else { continue }
+            guard names[term.lowercased()] == nil, isVariant(change, heard: heard, term: term) else { continue }
             apps[app.id] = app
-            evidence[Pair(term: term, heard: heard, appID: app.id), default: []].insert(row.run)
-        }
+            let phrase = Pair(term: term, heard: heard, appID: app.id)
+            evidence[phrase, default: []].insert(row.run)
+            if let match { phrases[match, default: []].insert(phrase) }
+        } }
 
         let recurring = evidence.filter { $0.value.count >= 2 }
-        let narrowed = Set(recurring.filter { $0.key.appID != nil }.flatMap(\.value))
-        let alternatives = Dictionary(grouping: Array(evidence.keys) + words.keys, by: \.heard)
+        let alternatives = Dictionary(grouping: Array(evidence.keys) + words.keys + rejected, by: \.heard)
             .mapValues { Set($0.map { $0.term.lowercased() }) }
         let added = words.compactMap { pair, word -> Self? in
             let term = word.term
@@ -272,7 +304,8 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
                 guard terms.count < DictionaryWords.storedLimit else { return nil }
                 return Self(term: pair.term, heard: pair.heard, count: ids.count, apps: [appID], newPhraseIn: apps[appID])
             }
-            let count = ids.subtracting(narrowed).count
+            // A recurring phrase replaces its own word's variant, not other corrections in the recording.
+            let count = phrases[pair, default: []].reduce(ids) { $0.subtracting(recurring[$1] ?? []) }.count
             guard count >= 2 else { return nil }
             return Self(term: pair.term, heard: pair.heard, count: count,
                         apps: DictionaryWords.appsOf(state.apps, pair.term), newPhraseIn: nil)

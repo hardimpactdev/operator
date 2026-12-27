@@ -138,9 +138,77 @@ struct ObservedSuggestionTests {
         #expect(DictionarySuggestion.proposals(twice("Kubernetes", "Qwen"), in: DictionaryState(words: "Qwen")).isEmpty)
         // A Dictionary name typed as stored is meant, although "Claude" is a common word.
         #expect(DictionarySuggestion.proposals(twice("cloud", "Claude"), in: DictionaryState(words: "Claude")).map(\.heard) == ["cloud"])
-        // Reviews: unchanged for names, but not for a common word stored in lowercase.
-        let manual = twice("send", "sent").map { DictionarySuggestion.Evidence(run: $0.run, app: $0.app, original: $0.original, corrected: $0.corrected) }
-        #expect(DictionarySuggestion.proposals(manual, in: DictionaryState(words: "sent")).isEmpty)
+    }
+
+    /// The same review saved for two recordings.
+    private func reviewed(_ original: String, _ corrected: String) -> [DictionarySuggestion.Evidence] {
+        ["a", "b"].map { .init(run: $0, app: editor, original: original, corrected: corrected) }
+    }
+
+    @Test(arguments: [("Use Kubernetes", "Use Qwen", "Qwen"), ("Use Kubernetes dev server", "Use Qwen dev server", "Qwen"),
+                      ("They operated it", "They operator it", "Operator"), ("Operated by hand", "Operator by hand", "Operator"),
+                      ("They send it", "They sent it", "sent")])
+    func reviewsNeedARelatedUncommonWordToo(_ original: String, _ corrected: String, _ word: String) {
+        #expect(DictionarySuggestion.proposals(reviewed(original, corrected), in: DictionaryState(words: word)).isEmpty)
+    }
+
+    @Test func reviewsKeepNamesAndPhrases() {
+        #expect(DictionarySuggestion.proposals(reviewed("Ask cloud now", "Ask Claude now"), in: DictionaryState(words: "Claude"))
+            .map(\.heard) == ["cloud"])
+        #expect(DictionarySuggestion.proposals(reviewed("Run feed dev server", "Run Vite dev server"), in: DictionaryState(words: "Vite dev server"))
+            .map(\.heard) == ["feed dev server"])
+    }
+
+    @Test func reviewOfOnlyANamesCaseCounts() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = "use openai today"
+        let history = TranscriptHistory(store: StateStore(folder: folder), runs: ["a", "b", "c", "d"].map { run($0, text) })
+        let archive = try #require(history.archive)
+        // Approving unchanged text, or a capital at the start of the sentence, is no evidence.
+        for id in ["c", "d"] {
+            try await review(history, id, "Use openai today")
+            var draft = TranscriptReviewDraft(original: text)
+            draft.text = text
+            #expect(!DictionarySuggestion.editedSpelling(draft))
+        }
+        #expect(try archive.dictionarySuggestions(in: DictionaryState()).isEmpty)
+        try await review(history, "a", "Use OpenAI today")
+        #expect(try archive.dictionarySuggestions(in: DictionaryState()).isEmpty)
+        try await observe(history, "a", "openai", "OpenAI")
+        #expect(try archive.dictionarySuggestions(in: DictionaryState()).isEmpty)
+        try await observe(history, "b", "openai", "OpenAI")
+        var item = try #require(try archive.dictionarySuggestions(in: DictionaryState()).first)
+        #expect(item.isNewWord && item.term == "OpenAI" && item.heard == "openai" && item.count == 2)
+        try await review(history, "c", "Use OpenAI today")
+        item = try #require(try archive.dictionarySuggestions(in: DictionaryState()).first)
+        #expect(item.count == 3)
+        // Two reviews are enough by themselves.
+        #expect(DictionarySuggestion.proposals(reviewed("use openai with github", "Use OpenAI with GitHub."), in: DictionaryState())
+            .map(\.term) == ["GitHub", "OpenAI"])
+    }
+
+    @Test func inheritedCaseIsNotConfirmedByAnotherEdit() {
+        let saved = TranscriptArchive.Correction(id: "1", stage: .recognition, target: "Use OpenAI today", approvedUnchanged: false, created: "")
+        var draft = TranscriptReviewDraft(original: "Use openai today", saved: saved)
+        #expect(!DictionarySuggestion.editedSpelling(draft))
+        draft.text = "Use OpenAI Today"
+        #expect(!DictionarySuggestion.editedSpelling(draft))
+        draft.text = "Use OpenAi today"
+        #expect(DictionarySuggestion.editedSpelling(draft))
+    }
+
+    @Test func phraseReplacesOnlyItsOwnWordsVariant() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = "Run Vitee dev server with Quen"
+        let history = TranscriptHistory(store: StateStore(folder: folder), runs: [run("a", text), run("b", text)])
+        for id in ["a", "b"] {
+            try await review(history, id, "Run Vitee dev server with Qwen")
+            try await observe(history, id, "Vitee dev server", "Vite dev server")
+        }
+        let items = try #require(try history.archive?.dictionarySuggestions(in: DictionaryState(words: "Vite\nQwen")))
+        #expect(items.map(\.term) == ["Qwen", "Vite dev server"])
+        #expect(items.map(\.heard) == ["quen", "vitee dev server"] && items.map(\.count) == [2, 2])
+        #expect(items.map(\.acceptTitle) == ["Add spelling", "Add phrase"])
     }
 
     @Test func caseCountsOnlyForNamesInsideASentence() throws {

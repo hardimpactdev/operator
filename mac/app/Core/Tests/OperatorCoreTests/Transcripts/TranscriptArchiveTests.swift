@@ -312,6 +312,10 @@ struct TranscriptArchiveTests {
         ("the cat saw the Gwen dev server", ["the cat saw the kwen dev server"], "the Gwen dev", "the Qwen dev", "the kwen dev"),
         // Live windows overlap and agree.
         ("I like it. Then ask Gwen about it", ["i like it then", "then ask kwen about", "ask kwen about it"], "Gwen", "Qwen", "kwen"),
+        // Windows that stop inside the word or its neighbour do not contradict it.
+        ("Then ask Gwen about it", ["then ask kw", "then ask kwen ab", "wen about it", "ask kwen about it"], "Gwen", "Qwen", "kwen"),
+        // The same neighbours around another word are another place.
+        ("Ask Gwen about the ticket. Ask Bob about it later.", ["ask kwen about the ticket", "ask bob about it later"], "Gwen", "Qwen", "kwen"),
     ])
     func observedEditFindsTheRawCohereSpan(_ text: String, _ raw: [String], _ from: String, _ to: String, _ heard: String) throws {
         let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
@@ -326,6 +330,10 @@ struct TranscriptArchiveTests {
         ("Ask Gwen now", ["something else entirely"]),                   // no place for it
         ("Ask Gwen or Gwen now", ["ask kwen or quen now"]),              // pasted twice
         ("Ask Gwen now", ["ask kwen now", "ask quen now"]),              // outputs disagree
+        // Neighbours that need more context, or are cut off, still show a disagreement.
+        ("Ask Gwen about the ticket. Talk about it later.", ["ask kwen about", "ask quen about the ticket talk about it later"]),
+        ("Ask Gwen about the ticket", ["ask quen", "ask kwen about the ticket"]),
+        ("Ask Gwen about the ticket", ["quen about the ticket", "ask kwen about the ticket"]),
         ("Ask Gwen now", ["ask um kwen now"]),                           // a filler beside it
         ("Ask Gwen now", ["ask kwen. today now"]),                       // two sentences
         ("Ask Gwen now", ["ask one two three four now"]),                // too long to be the word
