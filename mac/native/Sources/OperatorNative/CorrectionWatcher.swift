@@ -25,6 +25,7 @@ struct CorrectionProbe {
     var isSecureField: (AXUIElement) -> Bool?
     var length: (AXUIElement) -> Int?
     var string: (AXUIElement, CFRange) -> String?
+    var selection: (AXUIElement) -> CFRange?
     /// Calls back with each newly focused element of the app, or nil when the app loses the front,
     /// until the returned object goes away. Nil when the app cannot be observed.
     var observeFocus: (pid_t, @escaping (AXUIElement?) -> Void) -> AnyObject?
@@ -54,6 +55,13 @@ struct CorrectionProbe {
             return value as? Int
         },
         string: { CursorReader.stringForRange($0, location: $1.location, length: $1.length) },
+        selection: { element in
+            var value: CFTypeRef?
+            var range = CFRange()
+            guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+                  let value, CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+            return range
+        },
         observeFocus: { FocusObservation(pid: $0, changed: $1) })
 }
 
@@ -89,7 +97,7 @@ final class FocusObservation {
 ///
 /// Editor text never leaves this file: each check reads the pasted span and `margin` characters on
 /// either side, compares in memory and drops the text. Between checks only the pasted transcript,
-/// two hashes and lengths remain. Any doubt (secure input, an unreadable field, or focus that left
+/// hashes and lengths remain. Any doubt (secure input, an unreadable field, or focus that left
 /// the field, even between two checks) ends the watch. Nothing here is logged.
 final class CorrectionWatcher {
     /// Seconds after the paste landed.
@@ -113,12 +121,21 @@ final class CorrectionWatcher {
         var after: Int
         /// How many UTF-16 units followed the paste.
         var tail: Int
+        /// A word stands next to the paste. Its hash agreeing later shows the field was not cleared.
+        var anchored: Bool
+    }
+    /// The selected text a paste replaced, which an undo brings back. Hashes only.
+    struct Replaced {
+        var text = 0
+        var words: Set<Int> = []
     }
     private struct Watch {
         var request: CorrectionRequest
         var element: AXUIElement
         /// Where the pasted text starts, in UTF-16 units.
         var start: Int
+        /// Nil for a paste at a caret.
+        var replaced: Replaced?
         var baseline: Baseline?
         /// Keeps the focus notifications coming.
         var focus: AnyObject
@@ -136,6 +153,7 @@ final class CorrectionWatcher {
     private let schedule: (Double, @escaping () -> Void) -> Void
     private let report: (CorrectionRequest, Correction) -> Void
     private var prepared: CorrectionRequest?
+    private var replaced: Replaced?
     private var active: Watch?
     /// Changes with every cancel, so checks already scheduled do nothing.
     private var generation = 0
@@ -157,13 +175,30 @@ final class CorrectionWatcher {
         prepared = request
     }
 
-    /// The paste landed in `element`, at the caret in `selection`. Observes the focus from here on;
-    /// the first read is `settle` later. A paste over selected text is not watched: an undo brings that
-    /// text back into the pasted span, where it cannot be told from a correction.
+    /// Right after ⌘V was asked for, so the paste does not wait: notes which words `selection` holds,
+    /// to know them again after an undo. Reads nothing for a caret, and at most `margin` past the
+    /// length of the paste. When the paste was faster, the replaced words are unknown.
+    func noteReplaced(requestId: String, element: AXUIElement, selection: CFRange?) {
+        guard let request = prepared, request.requestId == requestId, let selection, selection.length > 0 else { return }
+        AXUIElementSetMessagingTimeout(element, Self.readTimeout)
+        let length = min(selection.length, request.text.utf16.count + Self.margin)
+        guard allowed(element, pid: request.pid),
+              let text = probe.string(element, CFRange(location: selection.location, length: length)),
+              allowed(element, pid: request.pid), let now = probe.selection(element),
+              // Still selected after the read, so this was not the pasted text.
+              now.location == selection.location, now.length == selection.length else { return }
+        let units = Self.units(text)
+        replaced = Replaced(text: units.hashValue, words: Set(Self.words(String(decoding: units, as: UTF16.self)).map { String($0).hashValue }))
+    }
+
+    /// The paste landed in `element`, over `selection`. Observes the focus from here on; the first
+    /// read is `settle` later. Over selected text it needs the words noted by `noteReplaced`.
     func arm(requestId: String, element: AXUIElement, selection: CFRange?) {
         guard let request = prepared, request.requestId == requestId else { return }
+        let replaced = replaced
         prepared = nil
-        guard let selection, selection.location >= 0, selection.length == 0 else { return }
+        self.replaced = nil
+        guard let selection, selection.location >= 0, selection.length == 0 || replaced != nil else { return }
         let current = generation
         guard let focus = probe.observeFocus(request.pid, { [weak self] focused in
             guard let self, self.generation == current else { return }
@@ -171,7 +206,7 @@ final class CorrectionWatcher {
             if let focused, CFEqual(focused, element) { return }
             self.cancel()
         }) else { return }
-        active = Watch(request: request, element: element, start: selection.location, focus: focus)
+        active = Watch(request: request, element: element, start: selection.location, replaced: replaced, focus: focus)
         later(Self.settle) { [weak self] in self?.takeBaseline() }
         for time in Self.checkpoints {
             later(time) { [weak self] in self?.check(last: time == Self.checkpoints.last) }
@@ -180,13 +215,14 @@ final class CorrectionWatcher {
 
     /// The paste did not land or was cancelled.
     func discard(requestId: String) {
-        if prepared?.requestId == requestId { prepared = nil }
+        if prepared?.requestId == requestId { prepared = nil; replaced = nil }
     }
 
     /// A new recording or paste, or the setting turned off.
     func cancel() {
         generation += 1
         prepared = nil
+        replaced = nil
         active = nil
     }
 
@@ -204,9 +240,10 @@ final class CorrectionWatcher {
         guard let watch = active, let slice = read(watch) else { cancel(); return }
         let pasted = Self.units(watch.request.text)
         guard slice.text.starts(with: pasted) else { cancel(); return }
-        active?.baseline = Baseline(before: slice.before.hashValue,
-                                    after: Array(slice.text.dropFirst(pasted.count).prefix(Self.following)).hashValue,
-                                    tail: slice.count - watch.start - pasted.count)
+        let after = Array(slice.text.dropFirst(pasted.count).prefix(Self.following))
+        active?.baseline = Baseline(before: slice.before.hashValue, after: after.hashValue,
+                                    tail: slice.count - watch.start - pasted.count,
+                                    anchored: [slice.before, after].contains { !Self.words(String(decoding: $0, as: UTF16.self)).isEmpty })
     }
 
     private func check(last: Bool) {
@@ -240,25 +277,29 @@ final class CorrectionWatcher {
         let following = min(baseline.tail, Self.following)
         guard length > 0, slice.text.count >= length + following,
               Array(slice.text[length..<(length + following)]).hashValue == baseline.after else { return .ended }
+        let span = Array(slice.text[..<length])
+        // Undone: the selected text is back.
+        if let replaced = watch.replaced, span.hashValue == replaced.text { return .ended }
         return Self.correction(pasted: String(decoding: Self.units(watch.request.text), as: UTF16.self),
-                               edited: String(decoding: slice.text[..<length], as: UTF16.self))
+                               edited: String(decoding: span, as: UTF16.self),
+                               anchored: baseline.anchored, replaced: watch.replaced?.words ?? [])
             .map(Reading.corrected) ?? .unchanged
     }
 
     /// Asked before every read: the same app and the very same field, and nothing secret.
-    private func allowed(_ watch: Watch) -> Bool {
-        guard !probe.secureInput(), probe.frontmostPID() == watch.request.pid,
-              let focused = probe.focused(watch.request.pid), CFEqual(focused, watch.element) else { return false }
-        return probe.isSecureField(watch.element) == false
+    private func allowed(_ element: AXUIElement, pid: pid_t) -> Bool {
+        guard !probe.secureInput(), probe.frontmostPID() == pid,
+              let focused = probe.focused(pid), CFEqual(focused, element) else { return false }
+        return probe.isSecureField(element) == false
     }
 
     private func read(_ watch: Watch) -> Slice? {
         AXUIElementSetMessagingTimeout(watch.element, Self.readTimeout)
-        guard allowed(watch), let count = probe.length(watch.element) else { return nil }
+        guard allowed(watch.element, pid: watch.request.pid), let count = probe.length(watch.element) else { return nil }
         let lower = max(0, watch.start - Self.margin)
         let upper = min(count, watch.start + watch.request.text.utf16.count + Self.margin)
         // An empty rest means the text is gone, for example a message that was sent.
-        guard upper > watch.start, allowed(watch),
+        guard upper > watch.start, allowed(watch.element, pid: watch.request.pid),
               let text = probe.string(watch.element, CFRange(location: lower, length: upper - lower)) else { return nil }
         let units = Self.units(text)
         guard units.count == upper - lower else { return nil }
@@ -280,8 +321,12 @@ final class CorrectionWatcher {
     }
 
     /// The one place where the pasted span differs, when one or two words there were respelled and
-    /// the rest of it, up to its last character, is untouched.
-    static func correction(pasted: String, edited: String) -> Correction? {
+    /// the rest of it, up to its last character, is untouched. Something must show that this is still
+    /// the paste and not new text in a cleared field: an unchanged word of the paste, or a word next to
+    /// it (`anchored`) and a closer likeness. `replaced`: hashes of the words an undo would bring back.
+    static func correction(pasted: String, edited: String, anchored: Bool, replaced: Set<Int> = []) -> Correction? {
+        // All of the paste is still there: the user only typed at its edges.
+        guard !edited.contains(pasted) else { return nil }
         let old = words(pasted), new = words(edited)
         guard let first = zip(old, new).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset,
               pasted[..<old[first].startIndex] == edited[..<new[first].startIndex] else { return nil }
@@ -292,7 +337,11 @@ final class CorrectionWatcher {
             let now = edited[to.first!.startIndex..<to.last!.endIndex]
             guard pasted[was.endIndex...] == edited[now.endIndex...] else { continue }
             guard !was.contains(where: \.isNewline), !now.contains(where: \.isNewline),
-                  isRespelling(from, to) else { return nil }
+                  // A number is no spelling, and may be private.
+                  was.contains(where: \.isLetter), now.contains(where: \.isLetter),
+                  old.count > oldCount || anchored,
+                  isRespelling(from, to, closely: old.count == oldCount),
+                  !to.contains(where: { replaced.contains(String($0).hashValue) }) else { return nil }
             return Correction(pasted: String(was), edited: String(now))
         }
         return nil
@@ -305,9 +354,14 @@ final class CorrectionWatcher {
 
     /// Close enough to be the same words misheard (OperatorCore `SpokenWords.related`), word by word.
     /// When the number of words differs, a word was split or merged ("design kit" → "DesignKit"); if
-    /// one word alone fits as well, the other was added or removed next to it.
-    private static func isRespelling(_ old: ArraySlice<Substring>, _ new: ArraySlice<Substring>) -> Bool {
-        func related(_ a: String, _ b: String) -> Bool { distance(a, b) <= max(a.count, b.count) / 2 + 1 }
+    /// one word alone fits as well, the other was added or removed next to it. `closely`: at least half
+    /// of the letters agree.
+    private static func isRespelling(_ old: ArraySlice<Substring>, _ new: ArraySlice<Substring>, closely: Bool) -> Bool {
+        func related(_ a: String, _ b: String) -> Bool {
+            let length = max(a.count, b.count), changes = distance(a, b)
+            // Short words with nothing in common ("hi", "ok") are not alike.
+            return changes < length && changes <= length / 2 + (closely ? 0 : 1)
+        }
         let from = old.map { $0.lowercased() }, to = new.map { $0.lowercased() }
         if from.count == to.count { return zip(from, to).allSatisfy(related) }
         let was = from.joined(), now = to.joined(), whole = distance(was, now)

@@ -15,6 +15,7 @@ final class Field {
     var readable = true
     /// Every range asked for.
     var reads: [CFRange] = []
+    var selection = CFRange(location: 0, length: 0)
     /// How often the guards ran.
     var guardChecks = 0
     /// Whether the app sends focus notifications, and who listens.
@@ -42,6 +43,7 @@ final class Field {
                     let units = Array(self.text.utf16)
                     return String(decoding: units[range.location..<(range.location + range.length)], as: UTF16.self)
                 },
+                selection: { _ in self.selection },
                 observeFocus: { _, changed in
                     guard self.observable else { return nil }
                     self.listener = changed
@@ -75,10 +77,14 @@ final class Field {
 
     /// Pastes `text` between `before` and `after`, and starts the watch.
     static func pasted(_ text: String, before: String = "", after: String = "", over replaced: String = "", app: String = "com.apple.Notes") -> Field {
-        let field = Field(before + text + after)
+        let field = Field(before + replaced + after)
+        let selection = CFRange(location: before.utf16.count, length: replaced.utf16.count)
+        field.selection = selection
         field.watcher.prepare(CorrectionRequest(requestId: "r1", text: text, pid: 7, appId: app, appName: "Notes"))
-        field.watcher.arm(requestId: "r1", element: field.element,
-                          selection: CFRange(location: before.utf16.count, length: replaced.utf16.count))
+        field.watcher.noteReplaced(requestId: "r1", element: field.element, selection: selection)
+        field.text = before + text + after
+        field.selection = CFRange(location: before.utf16.count + text.utf16.count, length: 0)
+        field.watcher.arm(requestId: "r1", element: field.element, selection: selection)
         return field
     }
 
@@ -88,8 +94,8 @@ final class Field {
 @main
 struct CorrectionWatcherTests {
     /// The change found in the pasted span.
-    static func change(_ pasted: String, _ edited: String) -> String? {
-        CorrectionWatcher.correction(pasted: pasted, edited: edited).map { "\($0.pasted)>\($0.edited)" }
+    static func change(_ pasted: String, _ edited: String, anchored: Bool = true) -> String? {
+        CorrectionWatcher.correction(pasted: pasted, edited: edited, anchored: anchored).map { "\($0.pasted)>\($0.edited)" }
     }
 
     static func expect(_ value: String?, _ wanted: String?, line: Int = #line) {
@@ -119,6 +125,21 @@ struct CorrectionWatcherTests {
         expect(change("Ask Quen", "Ask Qwen now"), nil)
         expect(change("Ask Quen ", "Ask Qwen"), nil)
         expect(change("Ask Quen.", "Ask Qwen,"), nil)
+        // Typing at an edge of an intact paste, also when it joins a word.
+        expect(change("Call 555", "Call 555-0123"), nil)
+        expect(change("Ask Jo", "Ask Jo-Anne"), nil)
+        expect(change("Anne called", "Joanne called"), "Anne>Joanne")
+        expect(change("anne called", "joanne called"), nil)
+        // Numbers are never reported.
+        expect(change("Call 555.", "Call 555-0123."), nil)
+        // Without an unchanged word in the paste: a word next to it, and a closer likeness.
+        expect(change("Quen", "Qwen", anchored: false), nil)
+        expect(change("Quen.", "Qwen.", anchored: false), nil)
+        expect(change("Ask Quen", "Ask Qwen", anchored: false), "Quen>Qwen")
+        expect(change("Hi", "OK"), nil)
+        expect(change("Kahn", "Conn"), nil)
+        expect(change("Ask Kahn", "Ask Conn"), "Kahn>Conn")
+        expect(change("Say hi now", "Say ok now"), nil)
         // Nothing changed, or only text around the words.
         expect(change("Ask Quen now", "Ask Quen now"), nil)
         expect(change("Ask Quen", "Ask Quen now"), nil)
@@ -223,15 +244,63 @@ struct CorrectionWatcherTests {
             field.advance(to: 60)
             precondition(field.reports.isEmpty && field.reads.count == reads)
         }
-        // An undo brings back the selected word a paste replaced, and the user types on, after the
-        // first checkpoint or before it. A paste over a selection is never read.
-        for typed in [3.5, 2.0] {
-            field = Field.pasted("Anne.", before: "Call ", over: "Ann")
-            precondition(!field.watcher.isWatching && !field.isObserved)
-            field.advance(to: 1); field.text = "Call Ann"
-            field.advance(to: typed); field.text = "Call Ann."
+        // A paste over a selection: a correction counts, also of a lone word next to other text.
+        for (pasted, fixed, selected) in [("Ask Quen now.", "Ask Qwen now.", "someone"), ("Ask Quen now.", "Ask Qwen now.", "Please tell someone about it"),
+                                          ("Quen", "Qwen", "Hauser"), ("Ask Quen now.", "Ask Qwen now.", "Ask Quen today"),
+                                          ("Ask Quen now.", "Ask Qwen now.", long)] {
+            field = Field.pasted(pasted, before: "Call ", after: " Smith", over: selected)
+            precondition(field.reads.count == 1 && field.reads[0].location == 5
+                         && field.reads[0].length == min(selected.utf16.count, pasted.utf16.count + 40), "reads the selection once")
+            field.advance(to: 1); field.text = "Call " + fixed + " Smith"
             field.advance(to: 60)
-            precondition(field.reports.isEmpty && field.reads.isEmpty && field.guardChecks == 0, "undone over a selection, typing at \(typed) s")
+            precondition(field.pairs == ["Quen>Qwen"], "fixed over \(selected)")
+        }
+        // Undone, the selected words are back, and the user types on, after the first checkpoint or
+        // before it. They were never dictated.
+        for (pasted, selected, typed) in [("Anne.", "Ann", "."), ("Ask Quen now.", "Ask Qwen now", "."), ("Call Anne back.", "Call Ann", " back."),
+                                          ("Open mailwind now.", "Open Tail Wind", " now.")] {
+            for time in [3.5, 2.0] {
+                field = Field.pasted(pasted, before: "So ", over: selected)
+                precondition(field.watcher.isWatching)
+                field.advance(to: 1); field.text = "So " + selected
+                field.advance(to: time)
+                precondition(field.watcher.isWatching == (time < 3), "ends when the selection is back")
+                let reads = field.reads.count
+                field.text = "So " + selected + typed
+                field.advance(to: 60)
+                precondition(field.reports.isEmpty, "undone over \(selected), typing at \(time) s")
+                precondition(time < 3 || field.reads.count == reads)
+            }
+        }
+        // The selection was gone before it could be read, or a guard refused: not watched.
+        for change in [{ $0.selection = CFRange(location: 0, length: 0) }, { $0.secureInput = true }, { $0.focused = nil }] as [(Field) -> Void] {
+            field = Field("Ann")
+            field.selection = CFRange(location: 0, length: 3)
+            let selection = field.selection
+            change(field)
+            field.watcher.prepare(CorrectionRequest(requestId: "r1", text: "Anne", pid: 7, appId: "com.apple.Notes", appName: "Notes"))
+            field.watcher.noteReplaced(requestId: "r1", element: field.element, selection: selection)
+            field.watcher.arm(requestId: "r1", element: field.element, selection: selection)
+            precondition(!field.watcher.isWatching && !field.isObserved)
+        }
+
+        // Typed on at the end of an intact paste, before existing text.
+        for (pasted, typed) in [("Call 555", "-0123"), ("Ask Jo", "-Anne")] {
+            field = Field.pasted(pasted, after: ".")
+            field.advance(to: 1); field.text = pasted + typed + "."
+            field.advance(to: 60)
+            precondition(field.reports.isEmpty, "typed on after \(pasted)")
+        }
+        // A message sent and the next one typed between two checkpoints, in a composer that is empty
+        // or keeps a line break.
+        for (sent, next) in [("Hi", "OK"), ("Quen", "Qwen"), ("Thanks!", "Thinks!")] {
+            for end in ["", "\n"] {
+                field = Field.pasted(sent, after: end)
+                field.advance(to: 4); field.text = end
+                field.advance(to: 5); field.text = next + end
+                field.advance(to: 60)
+                precondition(field.reports.isEmpty, "\(next) typed after \(sent) was sent")
+            }
         }
         // The same text at a caret is watched.
         field = Field.pasted("Anne.", before: "Call ")

@@ -1230,17 +1230,21 @@ marking a transcription correct withdraws its edits. New words and observed edit
 common-word list (`CommonWords`): one common word for another ("send" → "sent") is a revision.
 See `docs/dictionary-notes.md` and the isolated `OPERATOR_UI_DICT_SUGGESTIONS=1` demo.
 
-**Learn from corrections** (`Settings.learnFromCorrections`, off by default, in Dictionary) records them.
-`paste` carries `watchCorrections` only with it and the Dictionary on. Once the paste check says
-`landed == true`, operator-native's `CorrectionWatcher.swift` reads the pasted span ± 40 UTF-16 units
-after 0.25 s (baseline: the pasted text must be there as sent) and at 3, 7 and 12 s, and an edit again
-1.2 s later. Before every read: no secure input, same frontmost PID, the same focused element
-(`CFEqual`), not a secure field; any doubt ends the watch. An `AXObserver` also ends it when the focus
-or the app changes between reads; an app that cannot be observed is not watched. The changed span must
-end exactly where the text after the paste starts (length and a hash of its first 20 units), so an
-undone paste or typing next to it is no correction; a span that is gone or cannot be placed ends the
-watch. A paste over a selection is not watched: Undo would put the old words in the span. Between checks it keeps the transcript, two hashes
-and lengths, never editor text, and it logs nothing. `observedCorrection` carries only the one or
-two changed words. The coordinator accepts it for the newest paste only and sends
+**Learn from corrections** (`Settings.learnFromCorrections`, off by default, in Dictionary) records
+them. `paste` carries `watchCorrections` only with it and the Dictionary on. Once the paste check
+says `landed == true`, operator-native's `CorrectionWatcher.swift` reads the pasted span ± 40 UTF-16
+units after 0.25 s (baseline: the pasted text must be there as sent) and at 3, 7 and 12 s, and an
+edit again 1.2 s later. Before every read: no secure input, same frontmost PID, the same focused
+element (`CFEqual`), not a secure field; any doubt ends the watch. An `AXObserver` also ends it when
+the focus or the app changes between reads; an app that cannot be observed is not watched. The
+changed span must end exactly where the text after the paste starts (length and a hash of its first
+20 units), so an undone paste or typing next to it is no correction; a span that is gone or cannot
+be placed ends the watch. An intact paste with text typed at its edge is no correction either. A
+span without an unchanged word needs a word next to the paste and a closer likeness, or a cleared
+and refilled chat field would count. For a paste over a selection, `noteReplaced` reads that text
+once, after `pasteKey` was sent so ⌘V never waits, and keeps hashes: its words come back with Undo
+and are never reported. If the paste landed first, it is not watched. Between checks it keeps the
+transcript, hashes and lengths, never editor text, and it logs nothing. `observedCorrection` carries
+only the one or two changed words. The coordinator accepts it for the newest paste only and sends
 `cancelCorrectionWatch` when either switch turns off; `record` and `paste` cancel in the helper.
 Checks: `scripts/test-correction-watcher.swift`.

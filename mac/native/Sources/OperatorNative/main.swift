@@ -307,6 +307,9 @@ func paste(_ text: String, requestId: String, language: String? = nil, protected
     }
     // No wait: other processes read the new clipboard at once (tested on macOS 27).
     emit("pasteKey", ["requestId":requestId])
+    if watchCorrections, case .readable(let element, let before) = check {
+        correctionWatcher.noteReplaced(requestId: requestId, element: element, selection: before.selection)
+    }
 }
 /// Each paste's focused element before ⌘V, until the paste result arrives.
 var pasteChecks: [String: PasteTarget] = [:]
