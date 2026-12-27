@@ -18,6 +18,7 @@ the job list gives each result with its attempt. The planner's inputs that GitHu
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -83,7 +84,8 @@ class Api:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             raise NoProof(f"GitHub API {where}: HTTP {error.code}") from None
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            # HTTPException: the connection dropped in the middle of the answer (IncompleteRead).
             raise NoProof(f"GitHub API {where}: {type(error).__name__}") from None
 
 

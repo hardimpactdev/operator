@@ -6,6 +6,8 @@
 Needs git and bash, no network. Every API answer, commit and tool here is synthetic.
 """
 import copy
+import http.client
+import io
 import itertools
 import json
 import os
@@ -399,6 +401,40 @@ class PlanTest(unittest.TestCase):
                 self.answers[path] = None
                 self.assertRunsAffected("HTTP 403")
 
+    def test_a_connection_dropped_inside_any_answer_runs(self):
+        class Truncated(io.BytesIO):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b'{"par', 100)
+
+        class Opener:
+            """Real Api, synthetic answers: every GET succeeds except the one for `dropped`."""
+
+            def __init__(self, answers, dropped, response):
+                self.answers, self.dropped, self.response = answers, dropped, response
+
+            def open(self, request, timeout):
+                path = request.full_url.split("api.invalid/")[1].split("?")[0]
+                return self.response() if path == self.dropped else io.BytesIO(json.dumps(self.answers[path]).encode())
+
+        def planned(dropped, response=Truncated):
+            api = plan.Api("https://api.invalid", "synthetic")
+            api.opener = Opener(self.answers, dropped, response)
+            outputs, _, self.note = self.plan("merge_group", self.queue_payload, api)
+            return [outputs[suite] for suite in SUITES], outputs["reused_run"]
+
+        self.assertEqual(planned(None), (["reuse", "skip", "skip"], "100"))
+        for path in self.answers:
+            with self.subTest(path):
+                rules = path.endswith("/rules/branches/main")
+                self.assertEqual(planned(path), (["run"] * 3 if rules else ["run", "skip", "skip"], ""))
+                if not rules:
+                    self.assertIn("IncompleteRead", self.note)
+
+        def broken():
+            raise RuntimeError("a defect in the planner")
+        with self.assertRaises(RuntimeError):
+            planned(f"repos/{REPO}/rules/branches/main", broken)
+
     def test_waits_only_for_a_run_that_already_passed_its_required_checks(self):
         unfinished = {**self.run, "status": "in_progress", "conclusion": None}
         self.runs["workflow_runs"] = [unfinished]
@@ -536,7 +572,26 @@ class TaskCheckTest(unittest.TestCase):
         self.assertIn("Web: PHP analysis (PHPStan)", run)
         self.assertIn("Mac Swift and project checks", skipped)
         run, skipped = self.names("Linux", ["server/engine/check.py"])
-        self.assertEqual((run, skipped), (["Python syntax (1 files)"], ["Engine and Docker tests"]))
+        self.assertEqual(run, ["Python syntax (1 files)", "Server: engine and container defaults", "Server: cleanup code and data load"])
+        self.assertEqual(skipped, ["Server: other engine tests"])
+
+    def test_linux_checks_every_kind_of_server_file_it_can(self):
+        defaults, load = "Server: engine and container defaults", "Server: cleanup code and data load"
+        for path, expected in {
+            "server/engine/operator_server/cleanup_data/layout.json": ["JSON syntax (1 files)", defaults, load],
+            "server/engine/parity/corpus.jsonl": ["JSON syntax (1 files)", defaults, load],
+            "server/docker/php": ["Shell syntax, sh (1 files)", defaults],
+            "server/docker/artisan": ["Shell syntax, sh (1 files)", defaults],
+            "server/docker/environment.sh": ["Shell syntax, bash (1 files)", defaults],
+            "server/compose.yml": [defaults, "Server: compose.yml syntax"],
+            "server/Dockerfile": [defaults],
+            "server/.dockerignore": [defaults],
+        }.items():
+            with self.subTest(path):
+                self.assertEqual(self.names("Linux", [path])[0], expected)
+        for path in self.tracked:
+            if suites_for(path) == {"server"}:
+                self.assertNotEqual(self.names("Linux", [path])[0], [], path)
 
     def test_darwin_runs_swift_and_project_checks_and_names_the_rest(self):
         run, skipped = self.names("Darwin", ["mac/app/Core/Sources/OperatorCore/Settings/Settings.swift", "server/web/a.php"])
@@ -576,7 +631,9 @@ class TaskCheckTest(unittest.TestCase):
             **{path: (ROOT / path).read_text() for path in ("scripts/task-check.sh", "scripts/ci/affected.py", "scripts/ci/task_check.py")},
             "scripts/ci/test_ci.py": "", ".gitignore": "bin/\nlog\nserver/web/vendor/\nserver/web/node_modules/\nserver/web/resources/js/actions/\n",
             "mac/app/Core/A.swift": "", "mac/app/Operator.xcodeproj/project.pbxproj": "", "ios/App/A.swift": "",
-            "ios/Operator.xcodeproj/project.pbxproj": ""})
+            "ios/Operator.xcodeproj/project.pbxproj": "", "ios/Shared/Shared.swift": "",
+            **{path: (ROOT / path).read_text() for path in self.tracked
+               if re.match(r"server/(docker/|engine/(test_environment\.py|operator_server/(environment|cleanup_\w+)\.py|operator_server/cleanup_data/))", path)}})
         repository.git("update-ref", "refs/remotes/origin/main", first)
         repository.commit(changes)
         tools = repository.root / "bin"
@@ -585,7 +642,7 @@ class TaskCheckTest(unittest.TestCase):
                  for tool in ("xcrun", "swift", "plutil", "xcodegen", "actionlint", "composer", "php", "node", "xcodebuild") if tool not in missing}
         stubs["uname"] = f"echo {system}"
         # The real tools by full path: macOS finds some of them by the path they were started with.
-        real = {"python3": sys.executable, **{tool: shutil.which(tool) for tool in ("bash", "git", "xargs", "getconf", "dirname")}}
+        real = {"python3": sys.executable, **{tool: shutil.which(tool) for tool in ("bash", "sh", "git", "xargs", "getconf", "dirname")}}
         stubs.update({tool: f'exec "{path}" "$@"' for tool, path in real.items()})
         for tool, body in stubs.items():
             (tools / tool).write_text(f"#!{shutil.which('bash')}\n{body}\n")
@@ -627,6 +684,37 @@ class TaskCheckTest(unittest.TestCase):
         code, out, _ = self.entry("Linux", {".github/workflows/ci.yml": "x"}, missing=("actionlint",))
         self.assertEqual(code, 1)
         self.assertIn("missing required tool: actionlint", out)
+
+    def test_entry_type_checks_ios_against_ios_27_only(self):
+        code, out, log = self.entry("Darwin", {"ios/Shared/Shared.swift": "x"})
+        self.assertEqual(code, 0, out)
+        checks = [line for line in log.splitlines() if "-typecheck" in line]
+        self.assertEqual(len(checks), 2, log)
+        for line in checks:
+            self.assertIn("xcrun --sdk iphonesimulator swiftc -typecheck", line)
+            self.assertIn("-target arm64-apple-ios27.0-simulator", line)
+        self.assertNotRegex(log, r"ios26|simctl|xcodebuild")
+
+    def test_entry_validates_server_files_on_linux(self):
+        data, scripts = "server/engine/operator_server/cleanup_data", "server/docker"
+        valid = {f"{data}/layout.json": '{"synthetic": true}', f"{scripts}/php": '#!/bin/sh\nexec true "$@"\n'}
+        code, out, _ = self.entry("Linux", valid)
+        self.assertEqual(code, 0, out)
+        defaults = (ROOT / scripts / "environment.sh").read_text()
+        for path, content, failure in (
+            (f"{data}/layout.json", '{"synthetic": ', "JSON syntax"),
+            (f"{data}/prompt.json", "[1,]", "JSON syntax"),
+            (f"{data}/stopwords.json", "{}", "cleanup code and data load"),
+            (f"{scripts}/php", "#!/bin/sh\nif true; then\n", "Shell syntax, sh"),
+            (f"{scripts}/artisan", '#!/bin/sh\necho "open\n', "Shell syntax, sh"),
+            (f"{scripts}/entrypoint.sh", "#!/bin/bash\nif true; then\n", "Shell syntax, bash"),
+            (f"{scripts}/environment.sh", defaults.replace("-/data}", "-/other}"), "engine and container defaults"),
+            (f"{scripts}/environment.sh", defaults.replace("DATA-", "DATA:-"), "engine and container defaults"),
+        ):
+            with self.subTest(path=path, content=content[:20]):
+                code, out, _ = self.entry("Linux", {path: content})
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, f"FAIL .*{failure}")
 
     def test_entry_base(self):
         code, out, _ = self.entry("Linux", {"README.md": "x"})

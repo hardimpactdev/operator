@@ -1,6 +1,6 @@
 """The checks behind scripts/task-check.sh. Python 3.9 or later, standard library only.
 
-Linux checks the workflows, this selector and the web app; macOS checks Swift and the Xcode
+Linux checks the workflows, this selector, the web app and the server; macOS checks Swift and the Xcode
 projects. Neither builds an app or starts a simulator. Every check runs even when an earlier one
 failed. A failed check or a missing tool that a selected check needs makes the exit code 1. Work
 this system cannot do is listed as N/A with the place that does it.
@@ -8,6 +8,7 @@ this system cannot do is listed as N/A with the place that does it.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,6 +43,33 @@ def branch_selection(root, base: str) -> Selection:
         return everything(f"no merge base with {base!r}")
 
 
+def shell_of(root: Path, path: str) -> str:
+    """"bash", "sh" or "": the shell a file is for. server/docker/php and artisan have no extension."""
+    name = path.rsplit("/", 1)[-1]
+    if "." in name and not name.endswith(".sh"):
+        return ""
+    try:
+        with open(root / path, "rb") as file:
+            first = file.readline(200).decode("utf-8", "replace")
+    except OSError:
+        first = ""
+    shebang = re.match(r"#!.*?\b(bash|sh)\b", first)
+    return shebang[1] if shebang else "bash" if name.endswith(".sh") else ""
+
+
+# JSON Lines hold one document per line.
+JSON_SYNTAX = """import json, sys
+status = 0
+for name in sys.argv[1:]:
+    text = open(name, encoding="utf-8").read()
+    try:
+        for part in filter(str.strip, text.splitlines()) if name.endswith(".jsonl") else [text]: json.loads(part)
+    except ValueError as error:
+        status = 1
+        print(f"{name}: {error}")
+sys.exit(status)"""
+
+
 def plan_checks(selection: Selection, tracked, system: str, scratch: str) -> list:
     """The checks for a selection. `tracked` are the files at HEAD; `scratch` is outside the checkout."""
     # A path that affects every suite (CI, generators, unknown files) checks everything, as in CI.
@@ -59,10 +87,15 @@ def plan_checks(selection: Selection, tracked, system: str, scratch: str) -> lis
     linux, darwin = system == "Linux", system == "Darwin"
     checks = []
 
-    shell = files((".sh",), ("",))
-    if shell:
-        script = 'status=0; for file; do bash -n "$file" || status=1; done; exit "$status"'
-        checks.append(Check(f"Shell syntax ({len(shell)} files)", ("bash", "-c", script, "bash", *shell)))
+    for shell in ("bash", "sh"):
+        scripts = tuple(path for path in tracked if path in changed and shell_of(ROOT, path) == shell)
+        if scripts:
+            script = f'status=0; for file; do {shell} -n "$file" || status=1; done; exit "$status"'
+            checks.append(Check(f"Shell syntax, {shell} ({len(scripts)} files)", ("bash", "-c", script, "bash", *scripts), tools=(shell,)))
+    # TypeScript allows comments in tsconfig.json.
+    data = tuple(path for path in files((".json", ".jsonl"), ("",)) if not path.rsplit("/", 1)[-1].startswith("tsconfig"))
+    if data:
+        checks.append(Check(f"JSON syntax ({len(data)} files)", (sys.executable, "-c", JSON_SYNTAX, *data)))
     # The server's Python can be newer than the python3 that macOS ships.
     python = files((".py",), ("",) if linux else ("scripts/", "mac/", "ios/"))
     if python:
@@ -82,8 +115,10 @@ def plan_checks(selection: Selection, tracked, system: str, scratch: str) -> lis
                                  files(("Test.php",), (f"{WEB}/tests/Browser/",)))
         elif not linux:
             checks.append(Check("Server checks", not_here='the Linux task check and CI\'s "Server: web checks" run them'))
-        if touched("server/engine/", "server/docker/", "server/Dockerfile"):
-            checks.append(Check("Engine and Docker tests", not_here="they need Python packages, a GPU or Docker; see server/README.md"))
+        # Everything in server/ is the web app, the engine or the image around them.
+        image = broad or any(re.match(r"server/(?!web/|engine/)", path) for path in selection.paths)
+        if linux:
+            checks += server_checks(touched("server/engine/"), image, "server/compose.yml" in changed)
 
     if "mac" in selection.suites:
         if darwin:
@@ -106,6 +141,23 @@ def plan_checks(selection: Selection, tracked, system: str, scratch: str) -> lis
             checks.append(Check("iOS app build and simulator tests", not_here='CI\'s "iOS: build and tests" runs them'))
         else:
             checks.append(Check("iOS Swift and project checks", not_here='they need macOS; CI\'s "iOS: build and tests" runs them'))
+    return checks
+
+
+def server_checks(engine: bool, image: bool, compose: bool) -> list:
+    """What runs with the standard library, Bash and the web app's packages: no numpy, torch, GPU or Docker."""
+    checks = []
+    if engine or image:
+        checks.append(Check("Server: engine and container defaults", (sys.executable, "test_environment.py"), "server/engine", ("bash",)))
+    if engine:
+        # Parses the rules, prompt and word lists in cleanup_data as the engine does when it starts.
+        checks.append(Check("Server: cleanup code and data load", (sys.executable, "-c", "import operator_server.cleanup_terms"), "server/engine"))
+        checks.append(Check("Server: other engine tests", not_here="they need numpy, aiohttp and more packages, some a GPU; see server/README.md"))
+    if compose:
+        checks.append(Check("Server: compose.yml syntax", ("php", "vendor/bin/yaml-lint", "../compose.yml"), WEB, ("php",),
+                            ((f"{WEB}/vendor/bin/yaml-lint", "composer install in server/web"),)))
+    if image:
+        checks.append(Check("Server: image build", not_here="it needs Docker and downloads: docker compose build in server"))
     return checks
 
 
@@ -150,9 +202,10 @@ def project_checks(part: str, spec: str, selection: Selection, project_files) ->
 
 
 def ios_type_checks(tracked) -> list:
-    """Type-checks the two targets of ios/project.yml that need no DesignKit, with their sources and settings."""
+    """Type-checks the two targets of ios/project.yml that need no DesignKit, with their sources.
+    Against iOS 27, the only supported major, whatever older deployment target the project still names."""
     compiler = ("xcrun", "--sdk", "iphonesimulator", "swiftc", "-typecheck", "-parse-as-library", "-swift-version", "5",
-                "-target", "arm64-apple-ios26.0-simulator")
+                "-target", "arm64-apple-ios27.0-simulator")
 
     def sources(*prefixes) -> tuple:
         return tuple(path for path in tracked if path.startswith(prefixes) and path.endswith(".swift"))
