@@ -1222,10 +1222,21 @@ untouched approvals, formatting edits and deleted or interrupted runs out of the
 Dismissals stay local. Save a suggestion only on explicit approval.
 
 `observed_edits` in the archive holds corrections made to pasted text in other apps
-(`TranscriptHistory.recordObservedEdit`; nothing calls it outside the demo yet). They are evidence for
+(`TranscriptHistory.recordObservedEdit`). They are evidence for
 suggestions only: never write them to `corrections` or `faults`, or show them as review labels. The
 heard words come from the raw Cohere `recognition` stages when the neighbouring words fix one place
 there, else from the pasted span. An explicit review outranks an observed edit of the same words, and
 marking a transcription correct withdraws its edits. New words and observed edits need the bundled
 common-word list (`CommonWords`): one common word for another ("send" → "sent") is a revision.
 See `docs/dictionary-notes.md` and the isolated `OPERATOR_UI_DICT_SUGGESTIONS=1` demo.
+
+**Learn from corrections** (`Settings.learnFromCorrections`, off by default, in Dictionary) records them.
+`paste` carries `watchCorrections` only with it and the Dictionary on. Once the paste check says
+`landed == true`, operator-native's `CorrectionWatcher.swift` reads the pasted span ± 40 UTF-16 units
+after 0.25 s (baseline: the pasted text must be there as sent) and at 3, 7 and 12 s, and an edit again
+1.2 s later. Before every read: no secure input, same frontmost PID, the same focused element
+(`CFEqual`), not a secure field; any doubt ends the watch. Between checks it keeps the transcript, a
+hash and a length, never editor text, and it logs nothing. `observedCorrection` carries only the one or
+two changed words. The coordinator accepts it for the newest paste only and sends
+`cancelCorrectionWatch` when either switch turns off; `record` and `paste` cancel in the helper.
+Checks: `scripts/test-correction-watcher.swift`.

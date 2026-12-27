@@ -27,6 +27,7 @@ import DesignKit
 ///   OPERATOR_UI_DICT_WORD=<word>       (Dictionary) open the word's popover
 ///   OPERATOR_UI_DICT_SUGGESTIONS=1     (Dictionary) repeated spelling corrections
 ///   OPERATOR_UI_DICT_NOTE=import|refused (Dictionary) an import's note
+///   OPERATOR_UI_LEARN_CORRECTIONS=on   (Dictionary) Learn from corrections on
 ///   OPERATOR_UI_APPS_CHOOSER=1         (Settings) open Apps with paragraphs and lists' chooser
 ///   OPERATOR_UI_WEBSITE_PROMPT=<variant> the website approval prompt alone: default, long (long host and site), local (no site)
 ///   OPERATOR_UI_TEST_CLOSE=1           closes the window after a second and logs whether it was hidden
@@ -220,6 +221,7 @@ enum MacDemo {
         if environment["OPERATOR_UI_ABBREVIATE_UNITS"] == "off" { settings.abbreviateUnits = false }
         if environment["OPERATOR_UI_PROFANITY_FILTER"] == "on" { settings.profanityFilter = true }
         if environment["OPERATOR_UI_SPOKEN_PUNCTUATION"] == "off" { settings.spokenPunctuation = false }
+        if environment["OPERATOR_UI_LEARN_CORRECTIONS"] == "on" { settings.learnFromCorrections = true }
         settings.onboarded = environment["OPERATOR_UI_SETUP"] != "1"
         settings.microphone = ""
         if environment["OPERATOR_UI_SERVER"] == "1" {

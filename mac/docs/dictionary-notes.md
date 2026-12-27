@@ -29,9 +29,12 @@ formatting edits, drafts, unchanged approvals and interrupted recordings do not 
 Deleting a recording or marking recognition correct withdraws its evidence. Accepted
 spellings remain ordinary editable dictionary entries. No recording is changed.
 
-Corrections made to pasted text in another app can count too. They are stored apart from reviews, and
-nothing records them yet. Several corrections of one recording count once, and an explicit review wins.
-Edits that only swap common words (“send” → “sent”), rewrites, and capitals at the start of a sentence
+Corrections made to pasted text in another app can count too, when **Learn from corrections** is on
+(off by default). Operator looks at the field it pasted into for about 13 seconds and keeps only a fix
+of one or two words. Switching fields ends the check, and terminals, password fields and apps that do
+not share their text are skipped. These corrections are stored apart from reviews. Several
+corrections of one recording count once, and an explicit review wins. Edits that only swap common
+words (“send” → “sent”), rewrites, and capitals at the start of a sentence
 do not produce new words.
 
 ## Original prototype

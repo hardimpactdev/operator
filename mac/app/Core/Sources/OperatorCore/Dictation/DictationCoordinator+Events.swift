@@ -149,6 +149,7 @@ extension DictationCoordinator {
             guard let id = event.requestId else { return }
             runs.setDelivery(.notPasted, forRun: id)
             if status == .ready { message = event.message ?? "Not pasted. Transcript copied to your clipboard." }
+        case .observedCorrection: observedCorrection(event)
         case .exited:
             // Rust hid the overlay with an error whenever a helper stopped.
             overlayFeedback("error")
@@ -434,14 +435,32 @@ extension DictationCoordinator {
             pastePending = job.id
             let pasteLang = language.flatMap { ($0.isEmpty || $0 == "auto") ? nil : $0 }
             let protectedWords = job.dictionary.isEmpty ? nil : job.dictionary
+            let watch = settings.watchesCorrections
+            // The run was saved under the job's ID.
+            watchedPaste = watch ? (requestId: job.id, runId: job.id) : nil
             if !send(.paste(.init(text: text, requestId: job.id, submit: job.submit ? true : nil,
-                                  language: pasteLang, protectedWords: protectedWords))) {
+                                  language: pasteLang, protectedWords: protectedWords, watchCorrections: watch ? true : nil))) {
                 pastePending = nil
+                watchedPaste = nil
                 finishWaiters(.failed(500, "Could not send paste"))
             }
         } else {
             finishWaiters(.failed(422, text.isEmpty ? "No speech detected" : "Paste was not requested"))
         }
+    }
+
+    /// The user fixed a word of the last paste. An event for another paste, or one that arrives after
+    /// the setting was turned off, is dropped; the archive refuses a missing or deleted run.
+    private func observedCorrection(_ event: HelperEvent) {
+        guard event.engine == .native, settings.watchesCorrections, let watched = watchedPaste, event.requestId == watched.requestId,
+              let pasted = event["pasted"]?.string, let edited = event["edited"]?.string, !pasted.isEmpty, !edited.isEmpty else { return }
+        watchedPaste = nil
+        let app = event["appId"]?.string.flatMap { id in
+            id.isEmpty ? nil : AppRef(id: id, name: event["appName"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? id)
+        }
+        let runs = runs
+        // Optional evidence: a failed write must not disturb dictation.
+        Task { _ = try? await runs.recordObservedEdit(runId: watched.runId, pasted: pasted, edited: edited, app: app) }
     }
 
     private func failure(_ event: HelperEvent) {

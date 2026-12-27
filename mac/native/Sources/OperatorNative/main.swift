@@ -262,7 +262,12 @@ let pasteClipboard: PasteClipboard = {
     clipboard.report = { note($0) }
     return clipboard
 }()
-func paste(_ text: String, requestId: String, language: String? = nil, protectedWords: Set<String> = []) {
+/// Learn from corrections: reports only the changed words, never the text around them.
+let correctionWatcher = CorrectionWatcher { request, correction in
+    emit("observedCorrection", ["requestId": request.requestId, "pasted": correction.pasted, "edited": correction.edited,
+                                "appId": request.appId, "appName": request.appName])
+}
+func paste(_ text: String, requestId: String, language: String? = nil, protectedWords: Set<String> = [], watchCorrections: Bool = false) {
     func copyAndSkip(_ message: String) {
         submitRequests.remove(requestId)
         if pasteClipboard.prepare(text, requestId: requestId) {
@@ -296,6 +301,10 @@ func paste(_ text: String, requestId: String, language: String? = nil, protected
         return
     }
     pasteChecks[requestId] = check
+    if watchCorrections, case .readable = check {
+        correctionWatcher.prepare(CorrectionRequest(requestId: requestId, text: toCopy, pid: pid,
+                                                    appId: target.bundleIdentifier ?? "", appName: target.localizedName ?? ""))
+    }
     // No wait: other processes read the new clipboard at once (tested on macOS 27).
     emit("pasteKey", ["requestId":requestId])
 }
@@ -308,6 +317,7 @@ func finishPaste(requestId: String, dispatched: Bool) {
     let check = pasteChecks.removeValue(forKey: requestId)
     let submit = submitRequests.remove(requestId) != nil && dispatched
     guard dispatched, case .readable(let element, let before)? = check else {
+        correctionWatcher.discard(requestId: requestId)
         pasteClipboard.finish(requestId: requestId, dispatched: dispatched)
         // Nothing to watch (a view whose text Accessibility cannot read): give the app a moment.
         if submit { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { pressReturn(requestId: requestId) } }
@@ -318,6 +328,9 @@ func finishPaste(requestId: String, dispatched: Bool) {
         pasteClipboard.finish(requestId: requestId, dispatched: landed != false, landed: landed == true)
         if landed == false { note("paste \(requestId) did not land: the focused text stayed at \(before.length.map(String.init) ?? "?") characters, selection \(before.selection.map { "\($0.location)+\($0.length)" } ?? "?")"); emit("pasteFailed", ["requestId":requestId,"message":"The paste did not reach a text field. Transcript copied to your clipboard."]) }
         else if submit { pressReturn(requestId: requestId) }
+        // Last, so watching never holds up the paste or Return.
+        if landed == true { correctionWatcher.arm(requestId: requestId, element: element, start: before.selection?.location) }
+        else { correctionWatcher.discard(requestId: requestId) }
     }
 }
 /// Dictations finished with Return: after their paste lands, Rust presses Return.
@@ -389,6 +402,7 @@ func handle(_ command:[String:Any]) {
     case "record":
         // Never overwrite the settings or request ID of a recording in progress.
         guard recorder == nil else { emit("log", ["message": "Ignored a record command during a recording."]); return }
+        correctionWatcher.cancel()
         activationMarks = ["read": command["_readAt"] as? Double ?? nowMs(), "handled": nowMs()]
         activationReported = false
         if let gesture = command["gestureAt"] as? Double { activationMarks["gesture"] = gesture }
@@ -428,13 +442,16 @@ func handle(_ command:[String:Any]) {
     case "replayAudio":
         // A new speech worker has no audio yet: send every kept session again.
         audioSessions.replay()
-    case "cancelPaste":if let requestID = command["requestId"] as? String { pasteClipboard.cancel(requestId: requestID) }
+    case "cancelPaste":if let requestID = command["requestId"] as? String { pasteClipboard.cancel(requestId: requestID); correctionWatcher.discard(requestId: requestID) }
+    case "cancelCorrectionWatch": correctionWatcher.cancel()
     case "paste":
+        correctionWatcher.cancel()
         guard let text=command["text"] as? String,!text.isEmpty else { break }
         if command["submit"] as? Bool == true, let id = command["requestId"] as? String { submitRequests.insert(id) }
         let language = command["language"] as? String
         let protectedWords = Set(command["protectedWords"] as? [String] ?? [])
-        paste(text, requestId: command["requestId"] as? String ?? "", language: language, protectedWords: protectedWords)
+        paste(text, requestId: command["requestId"] as? String ?? "", language: language, protectedWords: protectedWords,
+              watchCorrections: command["watchCorrections"] as? Bool == true)
     case "pasteResult":
         finishPaste(requestId: command["requestId"] as? String ?? "", dispatched: command["dispatched"] as? Bool ?? false)
     case "copy":NSPasteboard.general.clearContents();NSPasteboard.general.setString(command["text"] as? String ?? "",forType:.string);emit("copied")

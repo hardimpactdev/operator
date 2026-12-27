@@ -76,6 +76,10 @@ public struct DictationSettings: Sendable, Equatable {
     /// Bundle IDs that get paragraphs and lists when `layout` is `.apps`.
     public var layoutApps: [String] = ["com.apple.mail", "net.whatsapp.WhatsApp"]
     public var dictionaryEnabled = true
+    /// Dictionary → Learn from corrections (opt-in).
+    public var learnFromCorrections = false
+    /// Pastes are watched for corrections only with both switches on.
+    public var watchesCorrections: Bool { learnFromCorrections && dictionaryEnabled }
     public var voiceCommands = true
     /// Opt-in (Settings → General → Metal engine): Cohere Transcribe 2 and Gemma 4 E4B on the worker's
     /// Metal engines instead of MLX. One switch; the worker takes each engine's field on its own.
@@ -391,6 +395,9 @@ public protocol DictationRunSink: AnyObject {
     func discardReview(forRun id: String)
     func beginReview(_ record: DictationRunRecord)
     func interruptReview(forRun id: String, reason: String)
+    /// Keeps a correction the user made to pasted text. False when the run is missing or deleted.
+    @discardableResult
+    func recordObservedEdit(runId id: String, pasted: String, edited: String, app: AppRef?) async throws -> Bool
     /// The newest dictation's language (not a command's), for a detector unsure at the stop.
     var previousLanguage: String? { get }
 }
@@ -480,4 +487,6 @@ public extension DictationRunSink {
     func discardReview(forRun id: String) {}
     func beginReview(_ record: DictationRunRecord) {}
     func interruptReview(forRun id: String, reason: String) {}
+    @discardableResult
+    func recordObservedEdit(runId id: String, pasted: String, edited: String, app: AppRef?) async throws -> Bool { false }
 }

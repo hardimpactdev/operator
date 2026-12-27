@@ -142,7 +142,7 @@ public enum HelperEventKind: String, Sendable, CaseIterable {
     case online, error, log
     // operator-native
     case permissions, microphones, recording, audio, audioPause, screenContextReady, cancelled, feedback, level
-    case pasteKey, pasteSkipped, pasteFailed, submitKey, copied, navigationPositioned
+    case pasteKey, pasteSkipped, pasteFailed, submitKey, copied, navigationPositioned, observedCorrection
     // operator-stt
     case progress, loaded, unloaded, result, pauseReady, streamText, serverStatus, serverTest
     case cleanupProgress, cleanupLoaded, cleanupUnloaded, cleanupError, cleanupPrepared
@@ -201,6 +201,8 @@ public enum NativeRequest: Sendable, Equatable, Codable {
     case paste(Paste)
     case pasteResult(PasteResult)
     case copy(Copy)
+    /// Learn from corrections turned off: stop watching the last paste at once.
+    case cancelCorrectionWatch
     case cancelNavigationWindow(Cancel)
     /// The shortcut went down: wake the audio output, so the start tone plays on time over Bluetooth.
     case warmOutput
@@ -255,9 +257,12 @@ public enum NativeRequest: Sendable, Equatable, Codable {
         public var language: String?
         /// Dictionary words whose capitalization mid-sentence insertion must preserve.
         public var protectedWords: [String]?
-        public init(text: String, requestId: String, submit: Bool? = nil, language: String? = nil, protectedWords: [String]? = nil) {
+        /// Learn from corrections: once the paste lands, look whether the user fixes a word in it.
+        public var watchCorrections: Bool?
+        public init(text: String, requestId: String, submit: Bool? = nil, language: String? = nil, protectedWords: [String]? = nil,
+                    watchCorrections: Bool? = nil) {
             self.text = text; self.requestId = requestId; self.submit = submit
-            self.language = language; self.protectedWords = protectedWords
+            self.language = language; self.protectedWords = protectedWords; self.watchCorrections = watchCorrections
         }
     }
     public struct PasteResult: Codable, Sendable, Equatable {
@@ -289,6 +294,7 @@ public enum NativeRequest: Sendable, Equatable, Codable {
         case .paste: "paste"
         case .pasteResult: "pasteResult"
         case .copy: "copy"
+        case .cancelCorrectionWatch: "cancelCorrectionWatch"
         case .cancelNavigationWindow: "cancelNavigationWindow"
         case .warmOutput: "warmOutput"
         case .stopTone: "stopTone"
@@ -308,7 +314,8 @@ public enum NativeRequest: Sendable, Equatable, Codable {
         case .pasteResult(let value): try value.encode(to: encoder)
         case .copy(let value): try value.encode(to: encoder)
         case .stopTone(let value): try value.encode(to: encoder)
-        case .ping, .permissions, .checkPermissions, .microphones, .prepareScreenContext, .screenPermission, .stop, .replayAudio, .warmOutput: break
+        case .ping, .permissions, .checkPermissions, .microphones, .prepareScreenContext, .screenPermission, .stop, .replayAudio, .warmOutput,
+             .cancelCorrectionWatch: break
         }
     }
 
@@ -332,6 +339,7 @@ public enum NativeRequest: Sendable, Equatable, Codable {
         case "paste": self = .paste(try Paste(from: decoder))
         case "pasteResult": self = .pasteResult(try PasteResult(from: decoder))
         case "copy": self = .copy(try Copy(from: decoder))
+        case "cancelCorrectionWatch": self = .cancelCorrectionWatch
         case "cancelNavigationWindow": self = .cancelNavigationWindow(try Cancel(from: decoder))
         case "warmOutput": self = .warmOutput
         case "stopTone": self = .stopTone(try StopTone(from: decoder))

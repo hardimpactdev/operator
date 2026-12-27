@@ -124,6 +124,7 @@ if [[ $mode == snapshots ]]; then
     capture "$appearance-04-transcriptions-empty" $a OPERATOR_UI_SCREEN=transcriptions OPERATOR_UI_EMPTY=1
     capture "$appearance-05-dictionary" $a OPERATOR_UI_SCREEN=dictionary
     capture "$appearance-05a-dictionary-app-filter" $a OPERATOR_UI_SCREEN=dictionary OPERATOR_UI_DICT_FILTER=com.apple.mail
+    capture "$appearance-05b-dictionary-learn" $a OPERATOR_UI_SCREEN=dictionary OPERATOR_UI_LEARN_CORRECTIONS=on
     capture "$appearance-05c-dictionary-import" $a OPERATOR_UI_SCREEN=dictionary OPERATOR_UI_DICT_NOTE=import
     capture "$appearance-05d-dictionary-word" $a OPERATOR_UI_SCREEN=dictionary OPERATOR_UI_DICT_WORD=Orbit
     capture "$appearance-21-commands" $a OPERATOR_UI_SCREEN=commands OPERATOR_UI_EXPAND=steps

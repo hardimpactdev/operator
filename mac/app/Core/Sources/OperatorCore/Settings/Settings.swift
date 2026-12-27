@@ -106,6 +106,8 @@ public struct Settings: Sendable, Hashable, Codable {
     public var voiceCommands = true
     /// Opt-in: Cohere Transcribe 2 (the full model) and Gemma 4 E4B on the worker's Metal engines instead of MLX.
     public var cohereMetal = false
+    /// Opt-in: after a paste, notice when the user fixes a word of it in the same field.
+    public var learnFromCorrections = false
     public var panelView = PanelView.transcriptions
     /// Fields of other builds, kept as stored.
     public var extra: [String: StoredJSON] = [:]
@@ -121,7 +123,7 @@ public struct Settings: Sendable, Hashable, Codable {
     static let keys: Set<String> = ["recordingSounds", "microphone", "microphoneName", "shortcut", "streamText",
                                     "rewrite", "layout", "layoutApps", "screenContext", "server", "onboarded",
                                     "voiceCommands", "panelView", "cleanupEngine", "cleanupEnabled", "speechEngine", "language", "abbreviateUnits", "profanityFilter",
-                                    "spokenPunctuation", "cohereMetal"]
+                                    "spokenPunctuation", "cohereMetal", "learnFromCorrections"]
 
     public init(json: [String: StoredJSON]) {
         recordingSounds = json["recordingSounds"]?.bool ?? recordingSounds
@@ -145,6 +147,7 @@ public struct Settings: Sendable, Hashable, Codable {
         onboarded = json["onboarded"]?.bool ?? onboarded
         voiceCommands = json["voiceCommands"]?.bool ?? voiceCommands
         cohereMetal = json["cohereMetal"]?.bool ?? cohereMetal
+        learnFromCorrections = json["learnFromCorrections"]?.bool ?? learnFromCorrections
         panelView = Settings.panelView(json["panelView"]?.string) ?? panelView
         extra = json.filter { !Settings.keys.contains($0.key) }
     }
@@ -171,6 +174,7 @@ public struct Settings: Sendable, Hashable, Codable {
         json["onboarded"] = .bool(onboarded)
         json["voiceCommands"] = .bool(voiceCommands)
         json["cohereMetal"] = .bool(cohereMetal)
+        json["learnFromCorrections"] = .bool(learnFromCorrections)
         json["panelView"] = .string(panelView.rawValue)
         return json
     }

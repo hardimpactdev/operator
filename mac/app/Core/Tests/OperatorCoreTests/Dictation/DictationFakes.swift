@@ -88,6 +88,11 @@ final class FakeRuns: DictationRunSink {
     func setDelivery(_ delivery: DictationDelivery, forRun id: String) {
         if let index = runs.firstIndex(where: { $0.id == id }) { runs[index].delivery = delivery }
     }
+    var observed: [(run: String, pasted: String, edited: String, app: AppRef?)] = []
+    func recordObservedEdit(runId id: String, pasted: String, edited: String, app: AppRef?) async throws -> Bool {
+        observed.append((id, pasted, edited, app))
+        return true
+    }
     var previousLanguage: String? { runs.first { $0.mode == .dictation && $0.language != "auto" }?.language }
 }
 
