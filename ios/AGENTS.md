@@ -428,6 +428,15 @@ logs/results in `OPERATOR_IOS_EVIDENCE`. Run the VM disk guard before and after 
 simulator cleanup disabled; other tasks share this VM. The fixture binds only loopback port 18765
 and fails if that port is already used. It never contacts a real server.
 
+The harness gives each dictation its own server address (`/run/<run>/<request>`), so the fixture's
+events name the request they belong to, also when a cancelled stream never connected. The fixture
+records `result` after its send succeeded, so the app can type a result before it is recorded:
+count results with `settled(succeeded:cancelled:)`, which waits for the `closed` event of the
+streams that must succeed, never right after `stop()`. A dictation that must stream waits for
+`recorded("start")` before its stop (`next` does): a stop whose socket does not open within 3 s
+falls back to the upload by design. Order test steps with the fixture's gates (`hold`, `hold_final`,
+`hold_upgrade`, `hold_record`), not sleeps.
+
 Only an appeared keyboard may consume shared results or phrases. A hidden controller can retain
 both its Darwin observer and a non-nil text proxy; that proxy can discard insertion while shared
 acknowledgement prevents the visible keyboard from inserting. `viewWillDisappear` closes that
