@@ -14,8 +14,45 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  mac-tests:
-    name: "Mac: build and tests"
+  # Decides which suites run, from the changed paths (scripts/ci/affected.py). In the merge queue it
+  # also looks for a pull request run that tested the identical inputs (scripts/ci/plan.py).
+  # Its outputs are only `run`, `skip` or `reuse` for each suite; the required checks below reject the rest.
+  plan:
+    name: Plan affected suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      mac: ${{ steps.plan.outputs.mac }}
+      ios: ${{ steps.plan.outputs.ios }}
+      server: ${{ steps.plan.outputs.server }}
+      design_kit: ${{ steps.plan.outputs.design_kit }}
+      evidence: ${{ steps.plan.outputs.evidence }}
+      reused_run: ${{ steps.plan.outputs.reused_run }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the planner
+        run: python3 -B scripts/ci/test_ci.py
+
+      - name: Plan
+        id: plan
+        env:
+          # Read-only, and only the merge queue looks up earlier results.
+          GH_TOKEN: ${{ github.event_name == 'merge_group' && github.token || '' }}
+        run: python3 -B scripts/ci/plan.py
+
+  mac-suite:
+    name: Mac suite
+    needs: [plan]
+    if: needs.plan.outputs.mac == 'run' && needs.plan.outputs.design_kit != ''
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -34,6 +71,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hardimpactdev/design-kit
+          ref: ${{ needs.plan.outputs.design_kit }}
           path: design-kit
           persist-credentials: false
 
@@ -52,8 +90,10 @@ jobs:
       - name: Run macOS tests
         run: bash scripts/test-ci.sh
 
-  ios-tests:
-    name: "iOS: build and tests"
+  ios-suite:
+    name: iOS suite
+    needs: [plan]
+    if: needs.plan.outputs.ios == 'run' && needs.plan.outputs.design_kit != ''
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -72,6 +112,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hardimpactdev/design-kit
+          ref: ${{ needs.plan.outputs.design_kit }}
           path: design-kit
           persist-credentials: false
 
@@ -84,8 +125,10 @@ jobs:
       - name: Run iOS tests
         run: bash scripts/test-ci.sh
 
-  server-checks:
-    name: "Server: web checks"
+  server-suite:
+    name: Server suite
+    needs: [plan]
+    if: needs.plan.outputs.server == 'run'
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -120,6 +163,119 @@ jobs:
 
       - name: Run server checks
         run: PATH="$PWD/node_modules/.bin:$PATH" composer check
+
+  # The three required checks. They always run, start no Xcode, and pass only when the plan is valid
+  # and the suite did what the plan says. They share one script; scripts/ci/test_ci.py keeps it equal.
+  mac-tests:
+    name: "Mac: build and tests"
+    if: always()
+    needs: [plan, mac-suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify the plan and the suite
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          DECISION: ${{ needs.plan.outputs.mac }}
+          REUSED_RUN: ${{ needs.plan.outputs.reused_run }}
+          SUITE_RESULT: ${{ needs.mac-suite.result }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$PLAN_RESULT" == "success" ]] || fail "The plan did not succeed (plan=$PLAN_RESULT)"
+          case "$DECISION" in
+            run)
+              [[ "$SUITE_RESULT" == "success" ]] || fail "The selected suite did not succeed (suite=$SUITE_RESULT)"
+              echo "The selected suite passed."
+              ;;
+            skip)
+              [[ "$GITHUB_EVENT_NAME" != "push" ]] || fail "A push must run every suite"
+              [[ "$SUITE_RESULT" == "skipped" ]] || fail "A suite that was not selected ended as '$SUITE_RESULT'"
+              echo "Not selected: the change does not affect this suite."
+              ;;
+            reuse)
+              [[ "$GITHUB_EVENT_NAME" == "merge_group" ]] || fail "Only the merge queue can reuse a result"
+              [[ "$REUSED_RUN" =~ ^[1-9][0-9]*$ ]] || fail "The plan names no run to reuse"
+              [[ "$SUITE_RESULT" == "skipped" ]] || fail "A suite with a reused result ended as '$SUITE_RESULT'"
+              echo "Reused: pull request run $REUSED_RUN passed this suite on identical inputs."
+              ;;
+            *) fail "The plan is invalid (decision='$DECISION')" ;;
+          esac
+
+  ios-tests:
+    name: "iOS: build and tests"
+    if: always()
+    needs: [plan, ios-suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify the plan and the suite
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          DECISION: ${{ needs.plan.outputs.ios }}
+          REUSED_RUN: ${{ needs.plan.outputs.reused_run }}
+          SUITE_RESULT: ${{ needs.ios-suite.result }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$PLAN_RESULT" == "success" ]] || fail "The plan did not succeed (plan=$PLAN_RESULT)"
+          case "$DECISION" in
+            run)
+              [[ "$SUITE_RESULT" == "success" ]] || fail "The selected suite did not succeed (suite=$SUITE_RESULT)"
+              echo "The selected suite passed."
+              ;;
+            skip)
+              [[ "$GITHUB_EVENT_NAME" != "push" ]] || fail "A push must run every suite"
+              [[ "$SUITE_RESULT" == "skipped" ]] || fail "A suite that was not selected ended as '$SUITE_RESULT'"
+              echo "Not selected: the change does not affect this suite."
+              ;;
+            reuse)
+              [[ "$GITHUB_EVENT_NAME" == "merge_group" ]] || fail "Only the merge queue can reuse a result"
+              [[ "$REUSED_RUN" =~ ^[1-9][0-9]*$ ]] || fail "The plan names no run to reuse"
+              [[ "$SUITE_RESULT" == "skipped" ]] || fail "A suite with a reused result ended as '$SUITE_RESULT'"
+              echo "Reused: pull request run $REUSED_RUN passed this suite on identical inputs."
+              ;;
+            *) fail "The plan is invalid (decision='$DECISION')" ;;
+          esac
+
+  server-checks:
+    name: "Server: web checks"
+    if: always()
+    needs: [plan, server-suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify the plan and the suite
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          DECISION: ${{ needs.plan.outputs.server }}
+          REUSED_RUN: ${{ needs.plan.outputs.reused_run }}
+          SUITE_RESULT: ${{ needs.server-suite.result }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$PLAN_RESULT" == "success" ]] || fail "The plan did not succeed (plan=$PLAN_RESULT)"
+          case "$DECISION" in
+            run)
+              [[ "$SUITE_RESULT" == "success" ]] || fail "The selected suite did not succeed (suite=$SUITE_RESULT)"
+              echo "The selected suite passed."
+              ;;
+            skip)
+              [[ "$GITHUB_EVENT_NAME" != "push" ]] || fail "A push must run every suite"
+              [[ "$SUITE_RESULT" == "skipped" ]] || fail "A suite that was not selected ended as '$SUITE_RESULT'"
+              echo "Not selected: the change does not affect this suite."
+              ;;
+            reuse)
+              [[ "$GITHUB_EVENT_NAME" == "merge_group" ]] || fail "Only the merge queue can reuse a result"
+              [[ "$REUSED_RUN" =~ ^[1-9][0-9]*$ ]] || fail "The plan names no run to reuse"
+              [[ "$SUITE_RESULT" == "skipped" ]] || fail "A suite with a reused result ended as '$SUITE_RESULT'"
+              echo "Reused: pull request run $REUSED_RUN passed this suite on identical inputs."
+              ;;
+            *) fail "The plan is invalid (decision='$DECISION')" ;;
+          esac
 
   checks-verdict:
     name: Checks verdict
@@ -197,3 +353,18 @@ jobs:
             echo "::error::Apple signing inputs must be skipped outside canonical main pushes (got $APPLE_SIGNING_RESULT)"
             exit 1
           fi
+
+  # The job name records what this pull request run tested. GitHub reports it to the merge queue's
+  # planner, and no job that builds or tests the change can alter it.
+  pr-evidence:
+    name: PR evidence v1 ${{ needs.plan.outputs.evidence }}
+    needs: [plan, required-checks]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && needs.required-checks.result == 'success' && needs.plan.outputs.evidence != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record the evidence
+        run: echo "The job name is the evidence."

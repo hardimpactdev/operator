@@ -9,6 +9,11 @@ Dictation for the Mac, with an optional server for an NVIDIA GPU.
 Mac builds and tests run in a macOS build VM. Tested, signed builds go to your everyday Mac
 through the [host installer](mac/AGENTS.md#shipping).
 
+CI runs only the suites a change affects ([`scripts/ci/affected.py`](scripts/ci/affected.py)), and the
+merge queue reuses a pull request's results only for identical inputs
+([`scripts/ci/plan.py`](scripts/ci/plan.py)). Every push to main runs all suites. Before you hand off a
+branch, run `scripts/task-check.sh` on Linux or macOS: a fast check of what your commits affect.
+
 The source code is licensed under the [MIT License](LICENSE). Product names, logos and app icons
 are not: they remain all rights reserved (see [NOTICE](NOTICE)). Third-party components keep their
 own licenses (see [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES), `mac/public/third-party-notices.txt` and
