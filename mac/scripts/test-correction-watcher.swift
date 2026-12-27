@@ -15,8 +15,13 @@ final class Field {
     var readable = true
     /// Every range asked for.
     var reads: [CFRange] = []
-    /// Reads made while the guards should have refused.
+    /// How often the guards ran.
     var guardChecks = 0
+    /// Whether the app sends focus notifications, and who listens.
+    var observable = true
+    private var listener: ((AXUIElement?) -> Void)?
+    private weak var observation: NSObject?
+    var isObserved: Bool { observation != nil }
     var reports: [(CorrectionRequest, Correction)] = []
     private var now = 0.0
     private var steps: [(due: Double, run: () -> Void)] = []
@@ -36,6 +41,13 @@ final class Field {
                     guard self.readable else { return nil }
                     let units = Array(self.text.utf16)
                     return String(decoding: units[range.location..<(range.location + range.length)], as: UTF16.self)
+                },
+                observeFocus: { _, changed in
+                    guard self.observable else { return nil }
+                    self.listener = changed
+                    let token = NSObject()
+                    self.observation = token
+                    return token
                 }),
             schedule: { self.steps.append((self.now + $0, $1)) },
             report: { self.reports.append(($0, $1)) })
@@ -50,11 +62,23 @@ final class Field {
         now = time
     }
 
+    /// The user moves to `element`; the app says so.
+    func focus(_ element: AXUIElement) {
+        focused = element
+        if isObserved { listener?(element) }
+    }
+    /// Another app comes to the front.
+    func deactivate() {
+        frontmost = 8
+        if isObserved { listener?(nil) }
+    }
+
     /// Pastes `text` between `before` and `after`, and starts the watch.
-    static func pasted(_ text: String, before: String = "", after: String = "", app: String = "com.apple.Notes") -> Field {
+    static func pasted(_ text: String, before: String = "", after: String = "", over replaced: String = "", app: String = "com.apple.Notes") -> Field {
         let field = Field(before + text + after)
         field.watcher.prepare(CorrectionRequest(requestId: "r1", text: text, pid: 7, appId: app, appName: "Notes"))
-        field.watcher.arm(requestId: "r1", element: field.element, start: before.utf16.count)
+        field.watcher.arm(requestId: "r1", element: field.element,
+                          selection: CFRange(location: before.utf16.count, length: replaced.utf16.count))
         return field
     }
 
@@ -63,10 +87,9 @@ final class Field {
 
 @main
 struct CorrectionWatcherTests {
-    /// The change found when only the pasted text and what follows it are given.
-    static func change(_ pasted: String, _ edited: String, typedAfter: String = "") -> String? {
-        CorrectionWatcher.correction(pasted: pasted, field: edited + typedAfter, end: edited.utf16.count + typedAfter.utf16.count)
-            .map { "\($0.pasted)>\($0.edited)" }
+    /// The change found in the pasted span.
+    static func change(_ pasted: String, _ edited: String) -> String? {
+        CorrectionWatcher.correction(pasted: pasted, edited: edited).map { "\($0.pasted)>\($0.edited)" }
     }
 
     static func expect(_ value: String?, _ wanted: String?, line: Int = #line) {
@@ -91,12 +114,14 @@ struct CorrectionWatcherTests {
         // Accents, emoji and a word that occurs twice.
         expect(change("👍 Ask Zoe now", "👍 Ask Zoë now"), "Zoe>Zoë")
         expect(change("Quen or Quen now", "Quen or Qwen now"), "Quen>Qwen")
-        // Typing on after the paste is not part of the change.
-        expect(change("Ask Quen.", "Ask Qwen.", typedAfter: " And then more."), "Quen>Qwen")
-        expect(change("Ask Quen", "Ask Qwen", typedAfter: " now"), nil)
+        // The span must end as pasted.
+        expect(change("Ask Quen.", "Ask Qwen. And then more."), nil)
+        expect(change("Ask Quen", "Ask Qwen now"), nil)
+        expect(change("Ask Quen ", "Ask Qwen"), nil)
+        expect(change("Ask Quen.", "Ask Qwen,"), nil)
         // Nothing changed, or only text around the words.
         expect(change("Ask Quen now", "Ask Quen now"), nil)
-        expect(change("Ask Quen", "Ask Quen", typedAfter: " now"), nil)
+        expect(change("Ask Quen", "Ask Quen now"), nil)
         expect(change("Ask Quen.", "Ask Quen!"), nil)
         // Added or removed words, more than two words, two places, and other words.
         expect(change("Ask Quen now", "Ask the Quen now"), nil)
@@ -170,6 +195,38 @@ struct CorrectionWatcherTests {
         field.advance(to: 60)
         precondition(field.reports.isEmpty)
 
+        // The paste undone in front of a similar word: that word was the user's own all along.
+        for (pasted, after) in [("Jon ", "John Smith"), ("Jon, ", "John, Smith"), ("Jon", "John"), ("Ask Quen. ", "Ask Qwen. Then wait")] {
+            field = Field.pasted(pasted, before: "Call ", after: after)
+            field.advance(to: 1); field.text = "Call " + after
+            field.advance(to: 60)
+            precondition(field.reports.isEmpty, "undone \(pasted)")
+            // And with as much typed elsewhere as makes the lengths agree.
+            field = Field.pasted(pasted, before: "Call ", after: after)
+            field.advance(to: 1); field.text = "Call " + after + String(repeating: "x", count: pasted.utf16.count + 1)
+            field.advance(to: 60)
+            precondition(field.reports.isEmpty, "undone \(pasted), then typing")
+        }
+        // The same place, really corrected.
+        field = Field.pasted("Jon ", before: "Call ", after: "John Smith")
+        field.advance(to: 1); field.text = "Call Joan John Smith"
+        field.advance(to: 60)
+        precondition(field.pairs == ["Jon>Joan"])
+        // An undo brings back the selected word the paste replaced. Another length is a correction.
+        field = Field.pasted("Jon", before: "Call ", after: " Smith", over: "John")
+        field.advance(to: 1); field.text = "Call John Smith"
+        field.advance(to: 60)
+        precondition(field.reports.isEmpty, "undone over a selection")
+        field = Field.pasted("Quen", before: "Call ", after: " Smith", over: "someone")
+        field.advance(to: 1); field.text = "Call Qwen Smith"
+        field.advance(to: 60)
+        precondition(field.pairs == ["Quen>Qwen"])
+        // A correction that grows the paste, with a long text after it.
+        field = Field.pasted("Ask Hauser", before: long, after: " " + long)
+        field.advance(to: 1); field.text = long + "Ask Hauzerheim " + long
+        field.advance(to: 60)
+        precondition(field.pairs == ["Hauser>Hauzerheim"])
+
         // A rewrite.
         field = Field.pasted("Ask Quen about it")
         field.advance(to: 1); field.text = "Could you please tell Qwen"
@@ -214,12 +271,42 @@ struct CorrectionWatcherTests {
             $0.watcher.prepare(CorrectionRequest(requestId: "r2", text: "Next", pid: 7, appId: "com.apple.Notes", appName: "Notes"))
         }
 
-        // Coming back to the field does not start it again.
-        var field = Field.pasted("Ask Quen now")
-        field.advance(to: 1); field.focused = other; field.text = "Ask Qwen now"
-        field.advance(to: 3.1); field.focused = field.element
+        // Away and back wholly between two reads: before the baseline, between checkpoints and
+        // before the second read. The fix that follows is not reported.
+        var field: Field
+        for (time, reads) in [(0.1, 0), (1.0, 1), (4.0, 2), (8.0, 3)] {
+            for (name, leave) in [("field", { $0.focus(other) }), ("app", { $0.deactivate() })] as [(String, (Field) -> Void)] {
+                field = Field.pasted("Ask Quen now")
+                field.advance(to: time)
+                precondition(field.isObserved)
+                leave(field)
+                precondition(!field.watcher.isWatching && !field.isObserved, "another \(name) at \(time) s ends the watch at once")
+                field.advance(to: time + 0.2)
+                field.frontmost = 7; field.focus(field.element)
+                field.text = "Ask Qwen now"
+                field.advance(to: 60)
+                precondition(field.reports.isEmpty && field.reads.count == reads, "\(name) at \(time) s: \(field.reads.count) reads")
+            }
+        }
+        // Between a first read that saw the fix and its second read.
+        field = Field.pasted("Ask Quen now")
+        field.advance(to: 1); field.text = "Ask Qwen now"
+        field.advance(to: 3.5); field.focus(other); field.focus(field.element)
         field.advance(to: 60)
-        precondition(field.reports.isEmpty)
+        precondition(field.reports.isEmpty && field.reads.count == 2)
+        // The same field named again is no change.
+        field = Field.pasted("Ask Quen now")
+        field.advance(to: 1); field.focus(AXUIElementCreateApplication(101)); field.text = "Ask Qwen now"
+        field.advance(to: 60)
+        precondition(field.pairs == ["Quen>Qwen"] && !field.isObserved)
+        // An app whose focus cannot be observed is not watched.
+        field = Field("Ask Quen now")
+        field.observable = false
+        field.watcher.prepare(CorrectionRequest(requestId: "r1", text: "Ask Quen now", pid: 7, appId: "com.apple.Notes", appName: "Notes"))
+        field.watcher.arm(requestId: "r1", element: field.element, selection: CFRange(location: 0, length: 0))
+        precondition(!field.watcher.isWatching)
+        field.advance(to: 60)
+        precondition(field.reads.isEmpty && field.guardChecks == 0)
 
         // Views that do not answer AXStringForRange.
         field = Field.pasted("Ask Quen now")
@@ -238,16 +325,16 @@ struct CorrectionWatcherTests {
         // Only the prepared paste can be watched; a failed paste or an unknown position cannot.
         field = Field("Ask Quen now")
         let request = CorrectionRequest(requestId: "r1", text: "Ask Quen now", pid: 7, appId: "com.apple.Notes", appName: "Notes")
-        field.watcher.arm(requestId: "r1", element: field.element, start: 0)
+        field.watcher.arm(requestId: "r1", element: field.element, selection: CFRange(location: 0, length: 0))
         precondition(!field.watcher.isWatching)
         field.watcher.prepare(request)
-        field.watcher.arm(requestId: "r0", element: field.element, start: 0)
+        field.watcher.arm(requestId: "r0", element: field.element, selection: CFRange(location: 0, length: 0))
         precondition(!field.watcher.isWatching)
         field.watcher.discard(requestId: "r1")
-        field.watcher.arm(requestId: "r1", element: field.element, start: 0)
+        field.watcher.arm(requestId: "r1", element: field.element, selection: CFRange(location: 0, length: 0))
         precondition(!field.watcher.isWatching)
         field.watcher.prepare(request)
-        field.watcher.arm(requestId: "r1", element: field.element, start: nil)
+        field.watcher.arm(requestId: "r1", element: field.element, selection: nil)
         precondition(!field.watcher.isWatching)
     }
 

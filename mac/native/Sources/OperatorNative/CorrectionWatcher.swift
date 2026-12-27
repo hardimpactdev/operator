@@ -25,6 +25,9 @@ struct CorrectionProbe {
     var isSecureField: (AXUIElement) -> Bool?
     var length: (AXUIElement) -> Int?
     var string: (AXUIElement, CFRange) -> String?
+    /// Calls back with each newly focused element of the app, or nil when the app loses the front,
+    /// until the returned object goes away. Nil when the app cannot be observed.
+    var observeFocus: (pid_t, @escaping (AXUIElement?) -> Void) -> AnyObject?
 
     static let live = CorrectionProbe(
         secureInput: { IsSecureEventInputEnabled() },
@@ -50,7 +53,35 @@ struct CorrectionProbe {
             guard AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &value) == .success else { return nil }
             return value as? Int
         },
-        string: { CursorReader.stringForRange($0, location: $1.location, length: $1.length) })
+        string: { CursorReader.stringForRange($0, location: $1.location, length: $1.length) },
+        observeFocus: { FocusObservation(pid: $0, changed: $1) })
+}
+
+/// The app's own focus notifications, so a quick trip to another field is seen between two reads.
+final class FocusObservation {
+    private let changed: (AXUIElement?) -> Void
+    private var observer: AXObserver?
+
+    init?(pid: pid_t, changed: @escaping (AXUIElement?) -> Void) {
+        self.changed = changed
+        let callback: AXObserverCallback = { _, element, notification, context in
+            guard let context else { return }
+            let observation = Unmanaged<FocusObservation>.fromOpaque(context).takeUnretainedValue()
+            observation.changed(notification as String == kAXFocusedUIElementChangedNotification ? element : nil)
+        }
+        guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, CorrectionWatcher.readTimeout)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for name in [kAXFocusedUIElementChangedNotification, kAXApplicationDeactivatedNotification] {
+            guard AXObserverAddNotification(observer, app, name as CFString, context) == .success else { return nil }
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+
+    deinit {
+        if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes) }
+    }
 }
 
 /// Learn from corrections (opt-in): after a paste landed, looks a few times whether the user fixed
@@ -58,8 +89,8 @@ struct CorrectionProbe {
 ///
 /// Editor text never leaves this file: each check reads the pasted span and `margin` characters on
 /// either side, compares in memory and drops the text. Between checks only the pasted transcript,
-/// a hash and a length remain. Any doubt (another field or app, secure input, an unreadable field)
-/// ends the watch. Nothing here is logged.
+/// two hashes and lengths remain. Any doubt (secure input, an unreadable field, or focus that left
+/// the field, even between two checks) ends the watch. Nothing here is logged.
 final class CorrectionWatcher {
     /// Seconds after the paste landed.
     static let checkpoints = [3.0, 7.0, 12.0]
@@ -69,12 +100,17 @@ final class CorrectionWatcher {
     static let settle = 0.25
     /// UTF-16 units read on either side of the pasted span.
     static let margin = 40
+    /// Units right after the paste that must still follow it. The rest of `margin` leaves room for
+    /// a correction that is longer than the pasted words.
+    static let following = 20
     static let readTimeout: Float = 0.05
 
     /// The field right after the paste, without its text.
     private struct Baseline {
         /// Hash of the text before the paste within `margin`.
         var before: Int
+        /// Hash of the text after the paste within `following`.
+        var after: Int
         /// How many UTF-16 units followed the paste.
         var tail: Int
     }
@@ -83,7 +119,11 @@ final class CorrectionWatcher {
         var element: AXUIElement
         /// Where the pasted text starts, in UTF-16 units.
         var start: Int
+        /// How many units the paste replaced.
+        var replaced: Int
         var baseline: Baseline?
+        /// Keeps the focus notifications coming.
+        var focus: AnyObject
     }
     private struct Slice {
         var before: [UInt16]
@@ -119,12 +159,20 @@ final class CorrectionWatcher {
         prepared = request
     }
 
-    /// The paste landed in `element` at `start`. Only schedules; the first read is `settle` later.
-    func arm(requestId: String, element: AXUIElement, start: Int?) {
+    /// The paste landed in `element`, over `selection`. Observes the focus from here on; the first
+    /// read is `settle` later.
+    func arm(requestId: String, element: AXUIElement, selection: CFRange?) {
         guard let request = prepared, request.requestId == requestId else { return }
         prepared = nil
-        guard let start, start >= 0 else { return }
-        active = Watch(request: request, element: element, start: start)
+        guard let selection, selection.location >= 0, selection.length >= 0 else { return }
+        let current = generation
+        guard let focus = probe.observeFocus(request.pid, { [weak self] focused in
+            guard let self, self.generation == current else { return }
+            // Coming back to the field later does not undo leaving it.
+            if let focused, CFEqual(focused, element) { return }
+            self.cancel()
+        }) else { return }
+        active = Watch(request: request, element: element, start: selection.location, replaced: selection.length, focus: focus)
         later(Self.settle) { [weak self] in self?.takeBaseline() }
         for time in Self.checkpoints {
             later(time) { [weak self] in self?.check(last: time == Self.checkpoints.last) }
@@ -157,7 +205,9 @@ final class CorrectionWatcher {
         guard let watch = active, let slice = read(watch) else { cancel(); return }
         let pasted = Self.units(watch.request.text)
         guard slice.text.starts(with: pasted) else { cancel(); return }
-        active?.baseline = Baseline(before: slice.before.hashValue, tail: slice.count - watch.start - pasted.count)
+        active?.baseline = Baseline(before: slice.before.hashValue,
+                                    after: Array(slice.text.dropFirst(pasted.count).prefix(Self.following)).hashValue,
+                                    tail: slice.count - watch.start - pasted.count)
     }
 
     private func check(last: Bool) {
@@ -184,9 +234,16 @@ final class CorrectionWatcher {
         guard let watch = active, let baseline = watch.baseline, let slice = read(watch),
               // Text before the paste changed: the pasted span is no longer where it was.
               slice.before.hashValue == baseline.before else { return .ended }
-        let end = slice.count - baseline.tail - watch.start
-        let pasted = String(decoding: Self.units(watch.request.text), as: UTF16.self)
-        return Self.correction(pasted: pasted, field: String(decoding: slice.text, as: UTF16.self), end: end)
+        // The span ends where the text that followed the paste starts. Both its length and its first
+        // units must agree, or existing text could pass for the pasted words after an undo.
+        let length = slice.count - baseline.tail - watch.start
+        let following = min(baseline.tail, Self.following)
+        guard length > 0, slice.text.count >= length + following,
+              Array(slice.text[length..<(length + following)]).hashValue == baseline.after,
+              // As long as what the paste replaced: an undo may have brought that back.
+              watch.replaced == 0 || length != watch.replaced else { return .unchanged }
+        return Self.correction(pasted: String(decoding: Self.units(watch.request.text), as: UTF16.self),
+                               edited: String(decoding: slice.text[..<length], as: UTF16.self))
             .map(Reading.corrected) ?? .unchanged
     }
 
@@ -224,27 +281,18 @@ final class CorrectionWatcher {
         }
     }
 
-    /// The one place where the pasted text differs, when one or two words there were respelled and
-    /// the rest of the pasted text is untouched. `field` starts where the paste did; `end` is where
-    /// the text after the paste starts now, in UTF-16 units, if only the pasted span changed.
-    static func correction(pasted: String, field: String, end: Int) -> Correction? {
-        let old = words(pasted), new = words(field)
+    /// The one place where the pasted span differs, when one or two words there were respelled and
+    /// the rest of it, up to its last character, is untouched.
+    static func correction(pasted: String, edited: String) -> Correction? {
+        let old = words(pasted), new = words(edited)
         guard let first = zip(old, new).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset,
-              pasted[..<old[first].startIndex] == field[..<new[first].startIndex] else { return nil }
+              pasted[..<old[first].startIndex] == edited[..<new[first].startIndex] else { return nil }
         for (oldCount, newCount) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
             guard first + oldCount <= old.count, first + newCount <= new.count else { continue }
             let from = old[first..<(first + oldCount)], to = new[first..<(first + newCount)]
             let was = pasted[from.first!.startIndex..<from.last!.endIndex]
-            let now = field[to.first!.startIndex..<to.last!.endIndex]
-            let rest = pasted[was.endIndex...], after = field[now.endIndex...]
-            if rest.isEmpty {
-                // Nothing pasted follows the word, so the length tells it from text typed after it.
-                guard now.endIndex.utf16Offset(in: field) == end else { continue }
-            } else {
-                guard after.hasPrefix(rest) else { continue }
-                let next = after.dropFirst(rest.count).first
-                if rest.last!.isWordCharacter, next?.isWordCharacter == true { continue }
-            }
+            let now = edited[to.first!.startIndex..<to.last!.endIndex]
+            guard pasted[was.endIndex...] == edited[now.endIndex...] else { continue }
             guard !was.contains(where: \.isNewline), !now.contains(where: \.isNewline),
                   isRespelling(from, to) else { return nil }
             return Correction(pasted: String(was), edited: String(now))
@@ -283,8 +331,4 @@ final class CorrectionWatcher {
         }
         return row[b.count]
     }
-}
-
-private extension Character {
-    var isWordCharacter: Bool { isLetter || isNumber }
 }

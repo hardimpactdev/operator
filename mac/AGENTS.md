@@ -1235,8 +1235,11 @@ See `docs/dictionary-notes.md` and the isolated `OPERATOR_UI_DICT_SUGGESTIONS=1`
 `landed == true`, operator-native's `CorrectionWatcher.swift` reads the pasted span ± 40 UTF-16 units
 after 0.25 s (baseline: the pasted text must be there as sent) and at 3, 7 and 12 s, and an edit again
 1.2 s later. Before every read: no secure input, same frontmost PID, the same focused element
-(`CFEqual`), not a secure field; any doubt ends the watch. Between checks it keeps the transcript, a
-hash and a length, never editor text, and it logs nothing. `observedCorrection` carries only the one or
+(`CFEqual`), not a secure field; any doubt ends the watch. An `AXObserver` also ends it when the focus
+or the app changes between reads; an app that cannot be observed is not watched. The changed span must
+end exactly where the text after the paste starts (length and a hash of its first 20 units), so an
+undone paste or typing next to it is no correction. Between checks it keeps the transcript, two hashes
+and lengths, never editor text, and it logs nothing. `observedCorrection` carries only the one or
 two changed words. The coordinator accepts it for the newest paste only and sends
 `cancelCorrectionWatch` when either switch turns off; `record` and `paste` cancel in the helper.
 Checks: `scripts/test-correction-watcher.swift`.

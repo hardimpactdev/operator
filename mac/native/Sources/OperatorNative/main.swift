@@ -329,7 +329,7 @@ func finishPaste(requestId: String, dispatched: Bool) {
         if landed == false { note("paste \(requestId) did not land: the focused text stayed at \(before.length.map(String.init) ?? "?") characters, selection \(before.selection.map { "\($0.location)+\($0.length)" } ?? "?")"); emit("pasteFailed", ["requestId":requestId,"message":"The paste did not reach a text field. Transcript copied to your clipboard."]) }
         else if submit { pressReturn(requestId: requestId) }
         // Last, so watching never holds up the paste or Return.
-        if landed == true { correctionWatcher.arm(requestId: requestId, element: element, start: before.selection?.location) }
+        if landed == true { correctionWatcher.arm(requestId: requestId, element: element, selection: before.selection) }
         else { correctionWatcher.discard(requestId: requestId) }
     }
 }
