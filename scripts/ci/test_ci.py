@@ -624,16 +624,19 @@ class TaskCheckTest(unittest.TestCase):
             if path.startswith("ios/"):
                 self.assertTrue((ROOT / path).exists(), path)
 
-    def entry(self, system, changes, missing=(), failing=(), base=""):
-        """Runs scripts/task-check.sh in a scratch checkout, with only stubbed platform tools on PATH."""
+    def entry(self, system, changes, missing=(), failing=(), base="", real_server=False):
+        """Runs scripts/task-check.sh in a scratch checkout, with only stubbed platform tools on PATH.
+        The engine is synthetic unless the test asks for it: macOS's Python 3.9 cannot import the real one."""
         repository = Repository(self)
+        server = {"server/engine/test_environment.py": "", "server/engine/operator_server/cleanup_terms.py": ""}
+        if real_server:
+            wanted = re.compile(r"server/(docker/|engine/(test_environment\.py|operator_server/(environment|cleanup_\w+)\.py|operator_server/cleanup_data/))")
+            server = {path: (ROOT / path).read_text() for path in self.tracked if wanted.match(path)}
         first = repository.commit({
             **{path: (ROOT / path).read_text() for path in ("scripts/task-check.sh", "scripts/ci/affected.py", "scripts/ci/task_check.py")},
             "scripts/ci/test_ci.py": "", ".gitignore": "bin/\nlog\nserver/web/vendor/\nserver/web/node_modules/\nserver/web/resources/js/actions/\n",
             "mac/app/Core/A.swift": "", "mac/app/Operator.xcodeproj/project.pbxproj": "", "ios/App/A.swift": "",
-            "ios/Operator.xcodeproj/project.pbxproj": "", "ios/Shared/Shared.swift": "",
-            **{path: (ROOT / path).read_text() for path in self.tracked
-               if re.match(r"server/(docker/|engine/(test_environment\.py|operator_server/(environment|cleanup_\w+)\.py|operator_server/cleanup_data/))", path)}})
+            "ios/Operator.xcodeproj/project.pbxproj": "", "ios/Shared/Shared.swift": "", **server})
         repository.git("update-ref", "refs/remotes/origin/main", first)
         repository.commit(changes)
         tools = repository.root / "bin"
@@ -695,10 +698,11 @@ class TaskCheckTest(unittest.TestCase):
             self.assertIn("-target arm64-apple-ios27.0-simulator", line)
         self.assertNotRegex(log, r"ios26|simctl|xcodebuild")
 
+    @unittest.skipIf(sys.version_info < (3, 10), "the engine needs Python 3.10 or later; the Linux task check and CI run this")
     def test_entry_validates_server_files_on_linux(self):
         data, scripts = "server/engine/operator_server/cleanup_data", "server/docker"
         valid = {f"{data}/layout.json": '{"synthetic": true}', f"{scripts}/php": '#!/bin/sh\nexec true "$@"\n'}
-        code, out, _ = self.entry("Linux", valid)
+        code, out, _ = self.entry("Linux", valid, real_server=True)
         self.assertEqual(code, 0, out)
         defaults = (ROOT / scripts / "environment.sh").read_text()
         for path, content, failure in (
@@ -712,7 +716,7 @@ class TaskCheckTest(unittest.TestCase):
             (f"{scripts}/environment.sh", defaults.replace("DATA-", "DATA:-"), "engine and container defaults"),
         ):
             with self.subTest(path=path, content=content[:20]):
-                code, out, _ = self.entry("Linux", {path: content})
+                code, out, _ = self.entry("Linux", {path: content}, real_server=True)
                 self.assertEqual(code, 1, out)
                 self.assertRegex(out, f"FAIL .*{failure}")
 
@@ -723,6 +727,12 @@ class TaskCheckTest(unittest.TestCase):
         code, out, _ = self.entry("Linux", {"README.md": "x"}, base="missing-branch")
         self.assertEqual(code, 0, out)
         self.assertIn("Checking everything: no merge base with 'missing-branch'", out)
+        self.assertRegex(out, "PASS .*Server: engine and container defaults")
+        code, out, log = self.entry("Darwin", {"README.md": "x"}, base="missing-branch")
+        self.assertEqual(code, 0, out)
+        self.assertIn("-target arm64-apple-ios27.0-simulator", log)
+        self.assertRegex(out, "PASS .*CI planner and task check tests")
+        self.assertRegex(out, "N/A +Server checks")
 
 
 if __name__ == "__main__":
