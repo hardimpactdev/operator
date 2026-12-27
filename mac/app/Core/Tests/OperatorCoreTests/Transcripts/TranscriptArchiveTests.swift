@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import OperatorCore
 
@@ -228,5 +229,122 @@ struct TranscriptArchiveTests {
         #expect(mode == 0o700)
         let fileMode = try FileManager.default.attributesOfItem(atPath: archive.folder.appendingPathComponent("archive.sqlite").path)[.posixPermissions] as? Int
         #expect(fileMode == 0o600)
+    }
+
+    // MARK: Observed edits
+
+    private func pasted(_ id: String, _ text: String, raw outputs: [String] = [], model: String = "cohere-transcribe",
+                        in archive: TranscriptArchive) throws {
+        try archive.save(Run(id: id, text: text, mode: .dictation, appId: "test.editor", appName: "Editor"))
+        for output in outputs {
+            try archive.append(.init(fields: .object(["stage": .string("recognition"), "status": .string("completed"),
+                                                      "model": .string(model), "output": .string(output)])), run: id)
+        }
+    }
+
+    @Test func databaseWithoutObservedEditsUpgradesInPlace() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let suggestion = DictionarySuggestion(term: "Hauzer", heard: "hauser", count: 2, apps: [], newPhraseIn: nil)
+        var before: TranscriptArchive.Detail?
+        do {
+            let archive = try TranscriptArchive(stateFolder: dir)
+            try pasted("one", "Use Qwen.", raw: ["use kwen"], in: archive)
+            try archive.markFault("one", source: .both)
+            try archive.correct("one", stage: .recognition, target: "Use Qwen", approvedUnchanged: false)
+            try archive.dismiss(suggestion)
+            before = try archive.detail("one")
+        }
+        var db: OpaquePointer?
+        let path = dir.appendingPathComponent("transcription-archive/archive.sqlite").path
+        try #require(sqlite3_open(path, &db) == SQLITE_OK)
+        #expect(sqlite3_exec(db, "DROP TABLE observed_edits", nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(db)
+
+        for _ in 0..<2 {
+            let upgraded = try TranscriptArchive(stateFolder: dir)
+            let after = try #require(try upgraded.detail("one"))
+            #expect(after.run == before?.run && after.stages == before?.stages)
+            #expect(after.corrections == before?.corrections && after.faults == before?.faults)
+            #expect(try upgraded.recordObservedEdit(runId: "one", pasted: "Qwen", edited: "Kwen", app: nil))
+        }
+        #expect(try TranscriptArchive(stateFolder: dir).observedEdits("one").count == 2)
+        try #require(sqlite3_open(path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT key FROM metadata WHERE key LIKE 'dismissed:%'", -1, &stmt, nil)
+        defer { sqlite3_finalize(stmt) }
+        #expect(sqlite3_step(stmt) == SQLITE_ROW)
+        #expect(String(cString: sqlite3_column_text(stmt, 0)) == "dismissed:" + suggestion.id)
+    }
+
+    @Test func observedEditsStayApartFromReviewLabelsAndGoWithTheirRun() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try pasted("one", "Ask Quen now", in: archive)
+        try pasted("two", "Ask Quen now", in: archive)
+        for id in ["one", "two"] { #expect(try archive.recordObservedEdit(runId: id, pasted: "Quen", edited: "Qwen", app: nil)) }
+        let edit = try #require(try archive.observedEdits("one").first)
+        #expect(edit.heard == "Quen" && edit.pasted == "Quen" && edit.edited == "Qwen")
+        #expect(edit.app == AppRef(id: "test.editor", name: "Editor"))
+        let detail = try #require(try archive.detail("one"))
+        #expect(detail.corrections.isEmpty && detail.faults.isEmpty && detail.stages.isEmpty)
+        #expect(detail.run.text == "Ask Quen now")
+
+        #expect(try !archive.recordObservedEdit(runId: "missing", pasted: "Quen", edited: "Qwen", app: nil))
+        #expect(try archive.observedEdits("missing").isEmpty)
+        for (from, to) in [("Quen", "Quen"), ("Quen", "Quen!"), ("Quen", ""), ("", "Qwen"), ("Quen", "Quen now")] {
+            #expect(try !archive.recordObservedEdit(runId: "one", pasted: from, edited: to, app: nil))
+        }
+        try archive.delete("one")
+        #expect(try archive.observedEdits("one").isEmpty)
+        #expect(try !archive.recordObservedEdit(runId: "one", pasted: "Quen", edited: "Qwen", app: nil))
+        #expect(try archive.observedEdits("one").isEmpty)
+        #expect(try archive.observedEdits("two").count == 1)
+    }
+
+    @Test(arguments: [
+        // Cleanup changed the span; both neighbours fix its place.
+        ("Please ask Gwen about it.", ["um please ask kwen about it"], "Gwen", "Qwen", "kwen"),
+        // The edges of a whole recording count as neighbours.
+        ("Gwen", ["kwen"], "Gwen", "Qwen", "kwen"),
+        ("Open DesignKit", ["open design kit"], "DesignKit", "Design-Kit", "design kit"),
+        // Unchanged words the caller included stay, and longer context finds the right "the".
+        ("the cat saw the Gwen dev server", ["the cat saw the kwen dev server"], "the Gwen dev", "the Qwen dev", "the kwen dev"),
+        // Live windows overlap and agree.
+        ("I like it. Then ask Gwen about it", ["i like it then", "then ask kwen about", "ask kwen about it"], "Gwen", "Qwen", "kwen"),
+    ])
+    func observedEditFindsTheRawCohereSpan(_ text: String, _ raw: [String], _ from: String, _ to: String, _ heard: String) throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try pasted("one", text, raw: raw, in: archive)
+        try archive.recordObservedEdit(runId: "one", pasted: from, edited: to, app: nil)
+        #expect(try archive.observedEdits("one").map(\.heard) == [heard])
+    }
+
+    @Test(arguments: [
+        ("Ask Gwen now", []),                                            // no raw stage
+        ("Ask Gwen now", ["something else entirely"]),                   // no place for it
+        ("Ask Gwen or Gwen now", ["ask kwen or quen now"]),              // pasted twice
+        ("Ask Gwen now", ["ask kwen now", "ask quen now"]),              // outputs disagree
+        ("Ask Gwen now", ["ask um kwen now"]),                           // a filler beside it
+        ("Ask Gwen now", ["ask kwen. today now"]),                       // two sentences
+        ("Ask Gwen now", ["ask one two three four now"]),                // too long to be the word
+        ("Please check Gwen now", ["please verify kwen now"]),           // a neighbour changed too
+        ("Then ask Gwen", ["then ask kwen", "then ask"]),                // a window's end is not the text's
+    ])
+    func uncertainRawSpanFallsBackToThePastedWords(_ text: String, _ raw: [String]) throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try pasted("one", text, raw: raw, in: archive)
+        try archive.recordObservedEdit(runId: "one", pasted: "Gwen", edited: "Qwen", app: nil)
+        #expect(try archive.observedEdits("one").map(\.heard) == ["Gwen"])
+    }
+
+    @Test func otherSpeechModelsAreNotRawCohere() throws {
+        let dir = try temporary(); defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try TranscriptArchive(stateFolder: dir)
+        try pasted("one", "Ask Gwen now", raw: ["ask kwen now"], model: "whisper-large", in: archive)
+        try archive.recordObservedEdit(runId: "one", pasted: "Gwen", edited: "Qwen", app: nil)
+        #expect(try archive.observedEdits("one").map(\.heard) == ["Gwen"])
     }
 }

@@ -138,6 +138,20 @@ public final class TranscriptHistory: DictationRunSink {
         if stage == .recognition { suggestionRevision &+= 1 }
     }
 
+    /// Keeps a correction the user made to pasted text, as evidence for Dictionary suggestions.
+    /// Returns false when the transcription is missing or deleted, or no word changed.
+    @discardableResult
+    public func recordObservedEdit(runId id: String, pasted: String, edited: String, app: AppRef?) async throws -> Bool {
+        // The run and its recognition evidence may still be on their way to the archive.
+        await flush()
+        guard let archive else { throw ArchiveError("Archive unavailable") }
+        let saved = try await Task.detached {
+            try archive.recordObservedEdit(runId: id, pasted: pasted, edited: edited, app: app)
+        }.value
+        if saved { suggestionRevision &+= 1 }
+        return saved
+    }
+
     public func dismiss(_ suggestion: DictionarySuggestion) async throws {
         guard let archive else { throw ArchiveError("Archive unavailable") }
         try await Task.detached { try archive.dismiss(suggestion) }.value
@@ -262,7 +276,7 @@ public final class DictionaryModel: DictationWordSource {
     }
 
     /// Recheck the evidence and scope before saving. One atomic write keeps the
-    /// phrase, its app and its variant together even when storage is unavailable.
+    /// word or phrase, its app and its variant together even when storage is unavailable.
     public func accept(_ suggestion: DictionarySuggestion, from history: TranscriptHistory) async throws {
         guard let archive = history.archive, let store else { throw ArchiveError("Dictionary or archive unavailable.") }
         let revision = history.suggestionRevision
@@ -272,15 +286,21 @@ public final class DictionaryModel: DictationWordSource {
             throw ArchiveError("This suggestion has changed.")
         }
         var next = state
-        if let app = suggestion.newPhraseIn {
-            let change = try DictionaryWords.addTerms(next.words, next.apps, scope: app, [suggestion.term]).get()
+        if suggestion.isNewWord || suggestion.newPhraseIn != nil {
+            let change = try DictionaryWords.addTerms(next.words, next.apps, scope: suggestion.addedIn, [suggestion.term]).get()
             next.words = change.text
             next.apps = change.apps
         }
+        // A new word can be right except for its case: then there is no mishearing to add.
         let key = DictionaryWords.key(suggestion.term)
-        var detail = next.details[key] ?? DictionaryDetail()
-        detail.soundsLike.append(suggestion.heard)
-        next.details[key] = detail
+        if suggestion.heard != key {
+            var detail = next.details[key] ?? DictionaryDetail()
+            guard detail.soundsLike.count < DictionaryDetail.variantLimit else {
+                throw ArchiveError("“\(suggestion.term)” holds up to \(DictionaryDetail.variantLimit) spellings.")
+            }
+            detail.soundsLike.append(suggestion.heard)
+            next.details[key] = detail
+        }
         try store.save(next)
         state = next
         note = nil

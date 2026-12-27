@@ -1215,8 +1215,17 @@ existing optional final-text upload behavior is unchanged. Update `docs/privacy.
 See `docs/transcription-review.md` for validation and limits.
 
 The Dictionary word editor labels variants **Commonly mistaken for** and the optional note
-**When to use**. Suggested spellings require new recognition edits in at least two separate
-recordings. Each qualifying edit links to an active recognition fault. Keep older corrections,
+**When to use**. Suggestions (a spelling of an existing word, an app-specific phrase or a new word)
+require edits in at least two separate recordings; several edits of one recording count once.
+Each qualifying review edit links to an active recognition fault. Keep older corrections,
 untouched approvals, formatting edits and deleted or interrupted runs out of the evidence.
-Dismissals stay local. Save a variant or app-specific phrase only on explicit approval.
+Dismissals stay local. Save a suggestion only on explicit approval.
+
+`observed_edits` in the archive holds corrections made to pasted text in other apps
+(`TranscriptHistory.recordObservedEdit`; nothing calls it outside the demo yet). They are evidence for
+suggestions only: never write them to `corrections` or `faults`, or show them as review labels. The
+heard words come from the raw Cohere `recognition` stages when the neighbouring words fix one place
+there, else from the pasted span. An explicit review outranks an observed edit of the same words, and
+marking a transcription correct withdraws its edits. New words and observed edits need the bundled
+common-word list (`CommonWords`): one common word for another ("send" → "sent") is a revision.
 See `docs/dictionary-notes.md` and the isolated `OPERATOR_UI_DICT_SUGGESTIONS=1` demo.
