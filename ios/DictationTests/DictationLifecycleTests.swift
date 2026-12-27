@@ -184,8 +184,8 @@ final class DictationLifecycleTests: XCTestCase {
             return Shared.sessionAlive
         }
         controller.model.refresh()
-        microphone.feed()
         if streams { try await recorded("start") }
+        microphone.feed() // last: a caller can hide the keyboard before the phrase of this audio
     }
 
     /// The next dictation of the session, with its stream up at the server (see `first`).
@@ -197,8 +197,8 @@ final class DictationLifecycleTests: XCTestCase {
         controller.model.micTapped() // actual Signal.start and app observer, no fake app
         try await until("next capture started") { self.app.state == .recording }
         controller.model.refresh()
-        microphone.feed()
         try await recorded("start")
+        microphone.feed()
     }
 
     private func stop(_ controller: KeyboardViewController) async throws {
@@ -428,6 +428,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("transcribing") { self.app.state == .transcribing }
         try await control("release") // the stream fails now; the recovery waits for the keyboard
         try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.insertions, 0, "the hidden keyboard typed nothing")
         show(keyboard)
         keyboard.model.refresh() // types the phrase and confirms it during the wait
         XCTAssertEqual(field.text, "Alpha phrase.")
@@ -537,6 +538,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("partial received") { Shared.readPartials().count == 1 }
         microphone.feed()
         try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 0, "the hidden keyboard typed nothing")
         show(keyboard)
         keyboard.model.refresh()
         XCTAssertEqual(field.text, "Alpha phrase. Beta tail.")
@@ -743,6 +745,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         microphone.feed()
         try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 0, "the hidden keyboard typed nothing")
         show(keyboard) // both partials and final exist before the first visible refresh
         keyboard.model.refresh()
         XCTAssertEqual(field.text, "Alpha phrase. Beta tail.")
