@@ -169,7 +169,10 @@ final class DictationLifecycleTests: XCTestCase {
         return violations
     }
 
-    private func first(_ controller: KeyboardViewController, host: String = Shared.appBundleID) async throws {
+    /// The first dictation of a session, with its stream up at the server: a stop before that is
+    /// given up after 3 s, and the app uploads instead. `streams: false` for a dictation cancelled
+    /// at once or whose socket cannot open.
+    private func first(_ controller: KeyboardViewController, host: String = Shared.appBundleID, streams: Bool = true) async throws {
         try newRequest()
         // The first tap's persisted request, then the real operator://dictate entry point.
         Shared.defaults.set(Date().timeIntervalSince1970, forKey: Shared.Key.requestedAt)
@@ -182,10 +185,10 @@ final class DictationLifecycleTests: XCTestCase {
         }
         controller.model.refresh()
         microphone.feed()
+        if streams { try await recorded("start") }
     }
 
-    /// Every caller expects this dictation to stream, so it is up at the server before the caller
-    /// stops: a stop before that is given up after 3 s, and the app uploads instead.
+    /// The next dictation of the session, with its stream up at the server (see `first`).
     private func next(_ controller: KeyboardViewController) async throws {
         try newRequest()
         // Without a live heartbeat the mic opens the app instead of posting Start.
@@ -299,7 +302,7 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testOldErrorMustNotConsumeNewRequestBeforeStart() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
         Shared.defaults.set("error", forKey: Shared.Key.state)
@@ -336,6 +339,7 @@ final class DictationLifecycleTests: XCTestCase {
         field.connected = true
         show(keyboard)
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
         XCTAssertEqual(field.dropped, 0)
@@ -363,6 +367,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("heartbeat") { Shared.commit(); return Shared.sessionAlive }
         show(keyboard)
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
         print("EVIDENCE cold-error: result=\(Shared.readResult() != nil) insertions=\(field.insertions)")
@@ -561,7 +566,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        try await Task.sleep(for: .milliseconds(200))
+        try await recorded("start")
         app.toggleNote()
         try await until("in-app capture completed") { self.app.state == .idle || self.app.state == .error }
         let note = UserDefaults.standard.dictionary(forKey: "diagnostics.lastDictation")
@@ -688,7 +693,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        try await Task.sleep(for: .milliseconds(200))
+        try await recorded("start")
         app.toggleNote()
         try await until("in-app capture completed") { self.app.state == .idle || self.app.state == .error }
         let starts = try await records().filter { $0["event"] as? String == "start" }
@@ -707,7 +712,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        try await Task.sleep(for: .milliseconds(200))
+        try await recorded("start")
         app.toggleNote()
         try await until("in-app capture completed") { self.app.state == .idle || self.app.state == .error }
         let note = UserDefaults.standard.dictionary(forKey: "diagnostics.lastDictation")
@@ -769,7 +774,6 @@ final class DictationLifecycleTests: XCTestCase {
         let (keyboard, field) = keyboard()
         try await first(keyboard)
         let one = request
-        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.text, "Fixture dictation 1")
         try await next(keyboard)
@@ -816,7 +820,6 @@ final class DictationLifecycleTests: XCTestCase {
         let (old, disconnectedField) = keyboard()
         try await first(old)
         let one = request
-        try await recorded("start")
         try await stop(old)
         hide(old)
         disconnectedField.connected = false // UIKit may retain a proxy that no longer inserts.
@@ -862,7 +865,7 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testCancelThenNextDictation() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         let cancelled = request
         keyboard.model.cancelDictation() // at once: the stream may not have connected
         try await until("cancel completed") { self.app.state == .idle }
@@ -883,7 +886,7 @@ final class DictationLifecycleTests: XCTestCase {
         let cancelled = request + 1
         try await control("config", ["hold_upgrade": cancelled])
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         XCTAssertEqual(request, cancelled)
         try await recorded("upgrade")
         keyboard.model.cancelDictation()
@@ -907,7 +910,7 @@ final class DictationLifecycleTests: XCTestCase {
     func testResultCountWaitsForTheDelayedRecord() async throws {
         try await control("config", ["hold_record": request + 2]) // the one after the cancelled
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         let cancelled = request
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
@@ -930,7 +933,6 @@ final class DictationLifecycleTests: XCTestCase {
         let (keyboard, field) = keyboard()
         try await first(keyboard)
         let one = request
-        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
         try await next(keyboard)
@@ -1017,7 +1019,7 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testCancelledRequestDoesNotInsertLatePartials() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
         Shared.writePartials([Shared.Partial(seq: 1, text: "Cancelled phrase", language: "en")])
@@ -1049,7 +1051,7 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testCancelledPhraseCannotReviveDuringNextStartSignal() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
         Shared.writePartials([Shared.Partial(seq: 1, text: "Cancelled phrase", language: "en")])
@@ -1217,7 +1219,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await control("config", ["upload_success": true, "refuse_stream": true])
         Shared.defaults.set(false, forKey: Shared.Key.streamPhrases)
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         try await stop(keyboard)
         XCTAssertEqual(field.text, "Alpha phrase. Beta tail.")
         XCTAssertEqual(field.insertions, 1)
@@ -1244,7 +1246,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        if phrase { try await recorded("partial") } else { try await Task.sleep(for: .milliseconds(200)) }
+        if phrase { try await recorded("partial") } else { try await recorded("start") }
         microphone.feed()
         app.toggleNote()
     }
@@ -1287,6 +1289,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
+        try await recorded("start")
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(store.notes.first?.text ?? "", "", "nothing shows while recording")
         microphone.feed()

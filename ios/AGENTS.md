@@ -434,7 +434,7 @@ records `result` after its send succeeded, so the app can type a result before i
 count results with `settled(succeeded:cancelled:)`, which waits for the `closed` event of the
 streams that must succeed, never right after `stop()`. Results of different streams can be recorded
 in any order; the stops and the typed text show the order of the dictations. A dictation that must stream waits for
-`recorded("start")` before its stop (`next` does): a stop whose socket does not open within 3 s
+`recorded("start")` before its stop (`first` and `next` do, unless `streams: false`): a stop whose socket does not open within 3 s
 falls back to the upload by design. Order test steps with the fixture's gates (`hold`, `hold_final`,
 `hold_upgrade`, `hold_record`), not sleeps.
 
