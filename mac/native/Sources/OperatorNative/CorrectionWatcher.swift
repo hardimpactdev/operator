@@ -99,21 +99,6 @@ struct ReplacedText {
     var length: Int
     /// Hashes of its words in order. Nil when it could not be read before the paste landed.
     var words: [Int]?
-
-    /// Whether `edited` can be this text brought back, alone or with something typed at one end.
-    /// `changed`: the words of `edited` in question. A word that merely occurs in both is no sign of it.
-    func isBack(in edited: String, words new: [Substring], changed: Range<Int>) -> Bool {
-        if let words {
-            let now = new.map(\.hashed)
-            return !words.isEmpty && (now.starts(with: words) && changed.lowerBound < words.count
-                || now.reversed().starts(with: words.reversed()) && changed.upperBound > now.count - words.count)
-        }
-        // Only its length is known: could it hold every word?
-        let units = Array(edited.utf16)
-        return length <= units.count && [units.dropFirst(length), units.dropLast(length)].contains {
-            !String(decoding: $0, as: UTF16.self).contains { $0.isLetter || $0.isNumber }
-        }
-    }
 }
 
 private extension Substring {
@@ -303,13 +288,21 @@ final class CorrectionWatcher {
               Array(slice.text[length..<(length + following)]).hashValue == baseline.after else { return .ended }
         let span = Array(slice.text[..<length])
         let pasted = String(decoding: Self.units(watch.request.text), as: UTF16.self), edited = String(decoding: span, as: UTF16.self)
+        // A lone word over an unread selection could be that selection.
+        var anchored = baseline.anchored
         if let replaced = watch.replaced, edited != pasted {
-            // Undone: exactly the selected text is back, or as far as is known.
-            let now = Self.words(edited).map(\.hashed)
-            if let words = replaced.words { if now == words, Self.words(pasted).map(\.hashed) != words { return .ended } }
-            else if length == replaced.length { return .ended }
+            let now = Self.words(edited).map(\.hashed), sent = Self.words(pasted).map(\.hashed)
+            if let words = replaced.words {
+                // Undone: all of the selected text is back. Less is no sign of it, as a new sentence
+                // often keeps a name of the old one.
+                if now == words, sent != words { return .ended }
+            } else {
+                anchored = false
+                // As long as the unread selection, and no word of the paste is left.
+                if length == replaced.length, Set(now).isDisjoint(with: sent) { return .ended }
+            }
         }
-        return Self.correction(pasted: pasted, edited: edited, anchored: baseline.anchored, replaced: watch.replaced)
+        return Self.correction(pasted: pasted, edited: edited, anchored: anchored)
             .map(Reading.corrected) ?? .unchanged
     }
 
@@ -350,8 +343,8 @@ final class CorrectionWatcher {
     /// The one place where the pasted span differs, when one or two words there were respelled and
     /// the rest of it, up to its last character, is untouched. Something must show that this is still
     /// the paste and not new text in a cleared field: an unchanged word of the paste, or a word next to
-    /// it (`anchored`) and a closer likeness. Nor may it be the text an undo brings back (`replaced`).
-    static func correction(pasted: String, edited: String, anchored: Bool, replaced: ReplacedText? = nil) -> Correction? {
+    /// it (`anchored`) and a closer likeness.
+    static func correction(pasted: String, edited: String, anchored: Bool) -> Correction? {
         // All of the paste is still there: the user only typed at its edges.
         guard !edited.contains(pasted) else { return nil }
         let old = words(pasted), new = words(edited)
@@ -366,10 +359,8 @@ final class CorrectionWatcher {
             guard !was.contains(where: \.isNewline), !now.contains(where: \.isNewline),
                   // A number is no spelling, and may be private.
                   was.contains(where: \.isLetter), now.contains(where: \.isLetter),
-                  // A lone word over an unknown selection could be that selection.
-                  old.count > oldCount || (anchored && (replaced == nil || replaced?.words != nil)),
-                  isRespelling(from, to, closely: old.count == oldCount),
-                  replaced?.isBack(in: edited, words: new, changed: first..<(first + newCount)) != true else { return nil }
+                  old.count > oldCount || anchored,
+                  isRespelling(from, to, closely: old.count == oldCount) else { return nil }
             return Correction(pasted: String(was), edited: String(now))
         }
         return nil

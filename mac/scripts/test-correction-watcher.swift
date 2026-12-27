@@ -251,6 +251,8 @@ struct CorrectionWatcherTests {
                                           // The name was in the old text too, which did not come back.
                                           ("Ask Quen now.", "Ask Qwen now.", "Email Qwen tomorrow."), ("Ask Quen now.", "Ask Qwen now.", "Qwen"),
                                           ("Ask Quen now.", "Ask Qwen now.", "Ask Qwen tomorrow."), ("Ask Quen now.", "Ask Qwen now.", "Now ask Qwen"),
+                                          // The old text was only the name, or the start of the new sentence.
+                                          ("Quen called today.", "Qwen called today.", "Qwen"), ("Ask Quen now.", "Ask Qwen now.", "Ask Qwen"),
                                           // Dictated again and misheard again.
                                           ("Ask Quen now.", "Ask Qwen now.", "Ask Quen now."),
                                           ("Ask Quen now.", "Ask Qwen now.", long)] {
@@ -261,11 +263,19 @@ struct CorrectionWatcherTests {
             field.advance(to: 60)
             precondition(field.pairs == ["Quen>Qwen"], "fixed over \(selected)")
         }
+        // The same words dictated again: their being there is no undo, whatever the punctuation.
+        field = Field.pasted("Ask Quen now.", before: "So ", over: "Ask Quen now")
+        field.advance(to: 1); field.text = "So Ask Quen now"
+        field.advance(to: 5); field.text = "So Ask Qwen now."
+        field.advance(to: 60)
+        precondition(field.pairs == ["Quen>Qwen"])
         // Undone, the selected words are back, and the user types on, after the first checkpoint or
-        // before it. They were never dictated.
-        for (pasted, selected, typed) in [("Anne.", "Ann", "."), ("Ask Quen now.", "Ask Qwen now", "."), ("Call Anne back.", "Call Ann", " back."),
-                                          ("Open mailwind now.", "Open Tail Wind", " now.")] {
-            for time in [3.5, 2.0] {
+        // before it. They were never dictated. When the user retypes words of the paste before any
+        // check, the result is the same as a correction, so that is only told after one.
+        for (pasted, selected, typed, times) in [("Anne.", "Ann", ".", [3.5, 2.0]), ("Ask Quen now.", "Ask Qwen now", ".", [3.5, 2.0]),
+                                                 ("Call Anne back.", "Call Ann", " back.", [3.5]),
+                                                 ("Open mailwind now.", "Open Tail Wind", " now.", [3.5])] {
+            for time in times {
                 field = Field.pasted(pasted, before: "So ", over: selected)
                 precondition(field.watcher.isWatching)
                 field.advance(to: 1); field.text = "So " + selected
@@ -279,16 +289,18 @@ struct CorrectionWatcherTests {
             }
         }
         // A selection that could not be read: unchanged words of the paste show that it was not undone.
-        for selected in ["Email Qwen tomorrow.", "someone", "Ask someone", long] {
+        for (pasted, fixed, selected) in [("Text Quen now.", "Text Qwen now.", "Call Qwen now."), ("Ask Quen now.", "Ask Qwen now.", "Email Qwen tomorrow."),
+                                          ("Quen called today.", "Qwen called today.", "Qwen"), ("Ask Quen now.", "Ask Qwen now.", "Ask someone"),
+                                          ("Ask Quen now.", "Ask Qwen now.", long)] {
             for time in [1.0, 5.0] {
-                field = Field.pasted("Ask Quen now.", before: "So ", after: " Bye", over: selected, seen: false)
-                field.advance(to: time); field.text = "So Ask Qwen now. Bye"
+                field = Field.pasted(pasted, before: "So ", after: " Bye", over: selected, seen: false)
+                field.advance(to: time); field.text = "So " + fixed + " Bye"
                 field.advance(to: 60)
                 precondition(field.pairs == ["Quen>Qwen"], "fixed over unread \(selected)")
             }
         }
-        // Undone: a lone word, or a text as long as the selection with no word added.
-        for (pasted, selected) in [("Anne.", "Ann"), ("Ask Quen now.", "Ask Qwen now")] {
+        // Undone, with no word of the paste left.
+        for (pasted, selected) in [("Anne.", "Ann"), ("Anne.", "Ann Lee"), ("Quen", "Qwen")] {
             for time in [3.5, 2.0] {
                 field = Field.pasted(pasted, before: "So ", over: selected, seen: false)
                 field.advance(to: 1); field.text = "So " + selected

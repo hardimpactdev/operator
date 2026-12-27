@@ -1242,11 +1242,12 @@ changed span must end exactly where the text after the paste starts (length and 
 be placed ends the watch. An intact paste with text typed at its edge is no correction either. A
 span without an unchanged word needs a word next to the paste and a closer likeness, or a cleared
 and refilled chat field would count. For a paste over a selection, `noteReplaced` reads that text
-once, after `pasteKey` was sent so ⌘V never waits, and keeps hashes of its words. The edit is
-dropped when that whole text is back, alone or with typing at one end; a word that merely occurs in
-both is fine. If the paste landed first, only the length is known: then an unchanged word of the
-paste is required, and typing beyond that length must add a word. Between checks it keeps the
-transcript, hashes and lengths, never editor text, and it logs nothing. `observedCorrection` carries
-only the one or two changed words. The coordinator accepts it for the newest paste only and sends
-`cancelCorrectionWatch` when either switch turns off; `record` and `paste` cancel in the helper.
-Checks: `scripts/test-correction-watcher.swift`.
+once, after `pasteKey` was sent so ⌘V never waits, and keeps hashes of its words. All of that text
+back in the span means Undo and ends the watch; part of it does not, since a new sentence often
+keeps a name. If the paste landed first, the words are unknown and a correction needs an unchanged
+word of the paste. An Undo followed by retyping words of the paste before the next check looks the
+same as a correction and counts. Between checks it keeps the transcript, hashes and lengths, never
+editor text, and it logs nothing. `observedCorrection` carries only the one or two changed words.
+The coordinator accepts it for the newest paste only and sends `cancelCorrectionWatch` when either
+switch turns off; `record` and `paste` cancel in the helper. Checks:
+`scripts/test-correction-watcher.swift`.
