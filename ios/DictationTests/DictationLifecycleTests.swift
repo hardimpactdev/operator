@@ -14,17 +14,26 @@ final class DictationLifecycleTests: XCTestCase {
         let port = ProcessInfo.processInfo.environment["OPERATOR_FIXTURE_PORT"] ?? "18765"
         return URL(string: "http://127.0.0.1:\(port)")!
     }
+    /// This test's name for the fixture, which drops late events of an earlier test.
+    private var run = ""
+    /// The harness request being dictated. Its number is in the server address, so the fixture's
+    /// events name their request even when a cancelled stream never connected.
+    private var request = 0
 
     override func setUp() async throws {
         for key in Shared.defaults.dictionaryRepresentation().keys where key.hasPrefix("dictation.") || key.hasPrefix("keyboard.") || key.hasPrefix("session.") {
             Shared.defaults.removeObject(forKey: key)
         }
-        UserDefaults.standard.set(fixture.absoluteString, forKey: "server.address")
-        try ServerCredential.shared.save("synthetic-fixture", for: fixture.absoluteString)
+        // An earlier run's fixture is gone: a keyboard that checks it refuses the mic. The app
+        // writes the current address when it dictates.
+        Shared.defaults.removeObject(forKey: Shared.Key.serverAddresses)
         Shared.defaults.set(true, forKey: Shared.Key.streamPhrases)
         UserDefaults.standard.removeObject(forKey: DictationLog.recentKey)
         UserDefaults.standard.removeObject(forKey: DictationLog.lastKey)
-        try await control("reset")
+        run = UUID().uuidString
+        request = 0
+        try await control("reset", ["run": run])
+        try newRequest()
         microphone = SyntheticMicrophone()
         app = Dictation(notes: NotesStore(file: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), recorder: microphone)
     }
@@ -93,18 +102,78 @@ final class DictationLifecycleTests: XCTestCase {
         if !condition() { throw NSError(domain: label, code: 1) }
     }
 
-    /// Waits until the fixture recorded `event`.
-    private func recorded(_ event: String, timeout: TimeInterval = 8) async throws {
-        let end = Date().addingTimeInterval(timeout)
-        while Date() < end {
-            if try await records().contains(where: { $0["event"] as? String == event }) { return }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        XCTFail("fixture never recorded \(event)")
-        throw NSError(domain: event, code: 1)
+    /// Gives the next dictation its own server address, before its Start.
+    private func newRequest() throws {
+        request += 1
+        let address = fixture.appendingPathComponent("run/\(run)/\(request)").absoluteString
+        UserDefaults.standard.set(address, forKey: "server.address")
+        try ServerCredential.shared.save("synthetic-fixture", for: address)
     }
 
-    private func first(_ controller: KeyboardViewController, host: String = Shared.appBundleID) async throws {
+    /// Waits until the fixture recorded `event` for a request (the current one by default), and
+    /// returns the records at that moment. The fixture answers when the event is recorded.
+    @discardableResult
+    private func recorded(_ event: String, request: Int? = nil, timeout: TimeInterval = 8) async throws -> [[String: Any]] {
+        let number = request ?? self.request
+        var call = URLRequest(url: fixture.appendingPathComponent("fixture/await"))
+        call.httpMethod = "POST"
+        call.httpBody = try JSONSerialization.data(withJSONObject: ["request": number, "event": event, "timeout": timeout])
+        let (data, response) = try await URLSession.shared.data(for: call)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            XCTFail("fixture never recorded \(event) for request \(number): \(String(decoding: data, as: UTF8.self))")
+            throw NSError(domain: event, code: 1)
+        }
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    }
+
+    /// The records once the streams of `succeeded` closed. "closed" is a stream's last event, so
+    /// their results can no longer be missing or gain a duplicate. Checks that exactly those
+    /// streams succeeded. Cancelled streams are not waited for: they may never connect.
+    private func settled(succeeded: [Int], cancelled: [Int] = []) async throws -> [[String: Any]] {
+        for number in succeeded { try await recorded("closed", request: number) }
+        let events = try await records()
+        XCTAssertEqual(streamViolations(events, succeeded: succeeded, cancelled: cancelled), [], "\(events)")
+        return events
+    }
+
+    /// What in `events` breaks "each of `succeeded`, one after the other, streamed once with 6400
+    /// samples and one result, and nothing else did": a missing, stale or duplicate event, one out
+    /// of order in its stream, stops out of order, a failed stream or an upload.
+    private func streamViolations(_ events: [[String: Any]], succeeded: [Int], cancelled: [Int] = []) -> [String] {
+        var violations: [String] = []
+        for number in succeeded {
+            let own = events.filter { $0["request"] as? Int == number }
+            let names = own.compactMap { $0["event"] as? String }
+            if names != ["upgrade", "connect", "start", "stop", "result", "closed"] {
+                violations.append("request \(number) recorded \(names)")
+            }
+            let stop = own.first { $0["event"] as? String == "stop" }
+            if stop?["samples"] as? Int != 6400 || stop?["expected"] as? Int != 6400 {
+                violations.append("request \(number) did not stop with 6400 samples")
+            }
+            if Set(own.compactMap { $0["id"] as? Int }).count != 1 { violations.append("request \(number) has no single stream") }
+        }
+        for event in events {
+            let number = event["request"] as? Int, name = event["event"] as? String ?? "?"
+            if let number, succeeded.contains(number) { continue }
+            if let number, cancelled.contains(number), ["upgrade", "connect", "start", "disconnect", "closed"].contains(name) { continue }
+            violations.append("unexpected \(name) for request \(number.map(String.init) ?? "none")")
+        }
+        // A stop is recorded before its result is sent, so stops come in the order of the requests.
+        // Results are recorded after the send, each by its own stream: only their number counts.
+        func requests(_ name: String) -> [Int] {
+            events.filter { $0["event"] as? String == name }.compactMap { $0["request"] as? Int }
+        }
+        if requests("stop") != succeeded { violations.append("stops came for \(requests("stop"))") }
+        if requests("result").sorted() != succeeded.sorted() { violations.append("results came for \(requests("result"))") }
+        return violations
+    }
+
+    /// The first dictation of a session, with its stream up at the server: a stop before that is
+    /// given up after 3 s, and the app uploads instead. `streams: false` for a dictation cancelled
+    /// at once or whose socket cannot open.
+    private func first(_ controller: KeyboardViewController, host: String = Shared.appBundleID, streams: Bool = true) async throws {
+        try newRequest()
         // The first tap's persisted request, then the real operator://dictate entry point.
         Shared.defaults.set(Date().timeIntervalSince1970, forKey: Shared.Key.requestedAt)
         Shared.commit()
@@ -115,15 +184,20 @@ final class DictationLifecycleTests: XCTestCase {
             return Shared.sessionAlive
         }
         controller.model.refresh()
-        microphone.feed()
+        if streams { try await recorded("start") }
+        microphone.feed() // last: a caller can hide the keyboard before the phrase of this audio
     }
 
+    /// The next dictation of the session, with its stream up at the server (see `first`).
     private func next(_ controller: KeyboardViewController) async throws {
-        Shared.commit()
+        try newRequest()
+        // Without a live heartbeat the mic opens the app instead of posting Start.
+        try await until("session heartbeat") { Shared.commit(); return Shared.sessionAlive }
         controller.model.refresh()
         controller.model.micTapped() // actual Signal.start and app observer, no fake app
         try await until("next capture started") { self.app.state == .recording }
         controller.model.refresh()
+        try await recorded("start")
         microphone.feed()
     }
 
@@ -228,13 +302,14 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testOldErrorMustNotConsumeNewRequestBeforeStart() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
         Shared.defaults.set("error", forKey: Shared.Key.state)
         Shared.defaults.set("Old synthetic error", forKey: Shared.Key.error)
         Shared.commit()
         keyboard.model.refresh()
+        try newRequest()
         keyboard.model.micTapped()
         // Same main-actor turn: Start is queued; changed/poll can read the old error.
         keyboard.model.refresh()
@@ -243,6 +318,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("new capture") { self.app.state == .recording }
         keyboard.model.refresh()
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         XCTAssertNotNil(Shared.readResult(), "server returned a transcript")
         XCTAssertEqual(field.insertions, 1, "new request must insert once")
@@ -263,6 +339,7 @@ final class DictationLifecycleTests: XCTestCase {
         field.connected = true
         show(keyboard)
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
         XCTAssertEqual(field.dropped, 0)
@@ -290,6 +367,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("heartbeat") { Shared.commit(); return Shared.sessionAlive }
         show(keyboard)
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
         print("EVIDENCE cold-error: result=\(Shared.readResult() != nil) insertions=\(field.insertions)")
@@ -350,6 +428,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("transcribing") { self.app.state == .transcribing }
         try await control("release") // the stream fails now; the recovery waits for the keyboard
         try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.insertions, 0, "the hidden keyboard typed nothing")
         show(keyboard)
         keyboard.model.refresh() // types the phrase and confirms it during the wait
         XCTAssertEqual(field.text, "Alpha phrase.")
@@ -459,6 +538,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("partial received") { Shared.readPartials().count == 1 }
         microphone.feed()
         try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 0, "the hidden keyboard typed nothing")
         show(keyboard)
         keyboard.model.refresh()
         XCTAssertEqual(field.text, "Alpha phrase. Beta tail.")
@@ -488,7 +568,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        try await Task.sleep(for: .milliseconds(200))
+        try await recorded("start")
         app.toggleNote()
         try await until("in-app capture completed") { self.app.state == .idle || self.app.state == .error }
         let note = UserDefaults.standard.dictionary(forKey: "diagnostics.lastDictation")
@@ -615,7 +695,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        try await Task.sleep(for: .milliseconds(200))
+        try await recorded("start")
         app.toggleNote()
         try await until("in-app capture completed") { self.app.state == .idle || self.app.state == .error }
         let starts = try await records().filter { $0["event"] as? String == "start" }
@@ -634,7 +714,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        try await Task.sleep(for: .milliseconds(200))
+        try await recorded("start")
         app.toggleNote()
         try await until("in-app capture completed") { self.app.state == .idle || self.app.state == .error }
         let note = UserDefaults.standard.dictionary(forKey: "diagnostics.lastDictation")
@@ -665,6 +745,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         microphone.feed()
         try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 0, "the hidden keyboard typed nothing")
         show(keyboard) // both partials and final exist before the first visible refresh
         keyboard.model.refresh()
         XCTAssertEqual(field.text, "Alpha phrase. Beta tail.")
@@ -695,6 +776,7 @@ final class DictationLifecycleTests: XCTestCase {
     func testTwoSequentialDictationsUseSeparateStreamsAndInsertOnce() async throws {
         let (keyboard, field) = keyboard()
         try await first(keyboard)
+        let one = request
         try await stop(keyboard)
         XCTAssertEqual(field.text, "Fixture dictation 1")
         try await next(keyboard)
@@ -704,7 +786,7 @@ final class DictationLifecycleTests: XCTestCase {
         Signal.changed.post()
         keyboard.model.refresh()
         XCTAssertEqual(field.insertions, 2)
-        let events = try await records()
+        let events = try await settled(succeeded: [one, request])
         XCTAssertEqual(events.filter { $0["event"] as? String == "result" }.count, 2)
         XCTAssertEqual(events.filter { $0["event"] as? String == "stop" }.compactMap { $0["samples"] as? Int }, [6400, 6400])
         XCTAssertEqual(microphone.starts, 1, "same background microphone session")
@@ -740,6 +822,7 @@ final class DictationLifecycleTests: XCTestCase {
     func testHiddenControllerMustNotConsumeSecondResultBeforeVisibleKeyboard() async throws {
         let (old, disconnectedField) = keyboard()
         try await first(old)
+        let one = request
         try await stop(old)
         hide(old)
         disconnectedField.connected = false // UIKit may retain a proxy that no longer inserts.
@@ -758,7 +841,7 @@ final class DictationLifecycleTests: XCTestCase {
         XCTAssertEqual(field.text, "Fixture dictation 2")
         XCTAssertEqual(disconnectedField.dropped, 0)
         XCTAssertEqual(field.dropped, 0)
-        let events = try await records()
+        let events = try await settled(succeeded: [one, request])
         XCTAssertEqual(events.filter { $0["event"] as? String == "result" }.count, 2)
         print("EVIDENCE hidden: visible inserts=\(field.insertions), hidden dropped=\(disconnectedField.dropped + field.dropped)")
     }
@@ -785,16 +868,123 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testCancelThenNextDictation() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
-        keyboard.model.cancelDictation()
+        try await first(keyboard, streams: false)
+        let cancelled = request
+        keyboard.model.cancelDictation() // at once: the stream may not have connected
         try await until("cancel completed") { self.app.state == .idle }
         keyboard.model.refresh()
         XCTAssertEqual(field.insertions, 0)
         try await next(keyboard)
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
-        let events = try await records()
+        let events = try await settled(succeeded: [request], cancelled: [cancelled])
         XCTAssertEqual(events.filter { $0["event"] as? String == "result" }.count, 1)
+        let stream = try XCTUnwrap(events.first { $0["event"] as? String == "result" }?["id"] as? Int)
+        XCTAssertEqual(field.text, "Fixture dictation \(stream)", "the inserted text is the next stream's")
+    }
+
+    /// Cancelled while its socket is still opening: the next stream does not wait for it, and the
+    /// late handshake of the cancelled one, during the next recording, changes nothing.
+    func testCancelBeforeTheSocketOpensThenNextDictation() async throws {
+        let cancelled = request + 1
+        try await control("config", ["hold_upgrade": cancelled])
+        let (keyboard, field) = keyboard()
+        try await first(keyboard, streams: false)
+        XCTAssertEqual(request, cancelled)
+        try await recorded("upgrade")
+        keyboard.model.cancelDictation()
+        try await until("cancel completed") { self.app.state == .idle }
+        try await next(keyboard)
+        try await control("release_upgrade")
+        try await recorded("closed", request: cancelled)
+        keyboard.model.refresh()
+        XCTAssertEqual(app.state, .recording, "the late handshake does not end the next recording")
+        XCTAssertEqual(field.insertions, 0)
+        try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 1)
+        let events = try await settled(succeeded: [request], cancelled: [cancelled])
+        XCTAssertFalse(events.contains { $0["request"] as? Int == cancelled && $0["event"] as? String == "start" })
+        let stream = try XCTUnwrap(events.first { $0["event"] as? String == "result" }?["id"] as? Int)
+        XCTAssertEqual(field.text, "Fixture dictation \(stream)")
+    }
+
+    /// The app can type a result before the fixture recorded that it sent it. The gate holds the
+    /// record there: a snapshot has no result yet, and the settled records have exactly one.
+    func testResultCountWaitsForTheDelayedRecord() async throws {
+        try await control("config", ["hold_record": request + 2]) // the one after the cancelled
+        let (keyboard, field) = keyboard()
+        try await first(keyboard, streams: false)
+        let cancelled = request
+        keyboard.model.cancelDictation()
+        try await until("cancel completed") { self.app.state == .idle }
+        try await next(keyboard)
+        try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 1, "sent and typed while its record is held")
+        let held = try await records()
+        XCTAssertFalse(held.contains { $0["event"] as? String == "result" })
+        XCTAssertNotEqual(streamViolations(held, succeeded: [request], cancelled: [cancelled]), [])
+        try await control("release_record")
+        let events = try await settled(succeeded: [request], cancelled: [cancelled])
+        XCTAssertEqual(events.filter { $0["event"] as? String == "result" }.count, 1)
+        XCTAssertEqual(field.insertions, 1)
+    }
+
+    /// Two results sent and typed in order can be recorded in the other order. The gate holds the
+    /// first record until the second is there: both streams still count, each exactly once.
+    func testResultsRecordedInReverseOrderCountOnceEach() async throws {
+        try await control("config", ["hold_record": request + 1])
+        let (keyboard, field) = keyboard()
+        try await first(keyboard)
+        let one = request
+        try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 1)
+        try await next(keyboard)
+        try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 2)
+        let held = try await recorded("result")
+        XCTAssertEqual(results(held).map(\.request), [request], "the first record is still held")
+        XCTAssertNotEqual(streamViolations(held, succeeded: [one, request]), [])
+        try await control("release_record")
+        let recorded = results(try await settled(succeeded: [one, request]))
+        XCTAssertEqual(recorded.map(\.request), [request, one])
+        // The typed order is the request order, whatever the order of the records.
+        XCTAssertEqual(field.text, recorded.reversed().map { "Fixture dictation \($0.stream)" }.joined(separator: " "))
+        XCTAssertEqual(field.insertions, 2)
+    }
+
+    private func results(_ events: [[String: Any]]) -> [(request: Int, stream: Int)] {
+        events.filter { $0["event"] as? String == "result" }.map { ($0["request"] as? Int ?? 0, $0["id"] as? Int ?? 0) }
+    }
+
+    func testStreamContractRejectsMissingStaleAndDuplicateEvents() {
+        func stream(_ request: Int, _ names: [String], id: Int, samples: Int = 6400) -> [[String: Any]] {
+            names.map { $0 == "stop" ? ["event": $0, "request": request, "id": id, "samples": samples, "expected": samples]
+                : ["event": $0, "request": request, "id": id] }
+        }
+        let whole = ["upgrade", "connect", "start", "stop", "result", "closed"]
+        let one = stream(1, whole, id: 1), two = stream(2, whole, id: 2)
+        XCTAssertEqual(streamViolations(one + two, succeeded: [1, 2]), [])
+        XCTAssertEqual(streamViolations(Array(one.prefix(4) + two + one.suffix(2)), succeeded: [1, 2]), [], "the first result recorded last")
+        XCTAssertNotEqual(streamViolations(two + one, succeeded: [1, 2]), [], "stops out of order")
+        XCTAssertNotEqual(streamViolations(Array(one.prefix(4) + two + two.suffix(2) + one.suffix(1)), succeeded: [1, 2]), [],
+                          "a second result does not stand in for the first")
+        XCTAssertEqual(streamViolations(two, succeeded: [2], cancelled: [1]), [], "a cancelled stream may never connect")
+        XCTAssertEqual(streamViolations(stream(1, ["upgrade", "disconnect", "closed"], id: 1) + two, succeeded: [2], cancelled: [1]), [])
+        let rejected: [(String, [[String: Any]])] = [
+            ("missing result", stream(2, ["upgrade", "connect", "start", "stop", "closed"], id: 2)),
+            ("duplicate result", stream(2, ["upgrade", "connect", "start", "stop", "result", "result", "closed"], id: 2)),
+            ("result of the cancelled stream", one),
+            ("results of both streams", one + two),
+            ("result of an unknown request", two + stream(3, ["result"], id: 3)),
+            ("failed stream", stream(2, ["upgrade", "connect", "disconnect", "closed"], id: 2)),
+            ("server error", stream(2, ["upgrade", "connect", "start", "stop", "error", "closed"], id: 2)),
+            ("lost samples", stream(2, whole, id: 2, samples: 3200)),
+            ("two connections", stream(2, ["upgrade", "connect", "start"], id: 2) + stream(2, ["stop", "result", "closed"], id: 3)),
+            ("upload", two + [["event": "upload-success", "request": 2]]),
+        ]
+        for (label, events) in rejected {
+            XCTAssertNotEqual(streamViolations(events, succeeded: [2], cancelled: [1]), [], label)
+        }
     }
 
     func testServerErrorThenRetry() async throws {
@@ -832,7 +1022,7 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testCancelledRequestDoesNotInsertLatePartials() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
         Shared.writePartials([Shared.Partial(seq: 1, text: "Cancelled phrase", language: "en")])
@@ -864,13 +1054,14 @@ final class DictationLifecycleTests: XCTestCase {
 
     func testCancelledPhraseCannotReviveDuringNextStartSignal() async throws {
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         keyboard.model.cancelDictation()
         try await until("cancel completed") { self.app.state == .idle }
         Shared.writePartials([Shared.Partial(seq: 1, text: "Cancelled phrase", language: "en")])
         Shared.commit()
         keyboard.model.refresh()
         XCTAssertEqual(field.insertions, 0)
+        try newRequest()
         keyboard.model.micTapped()
         // Read before the queued Darwin start reaches the app and resets its partial epoch.
         keyboard.model.refresh()
@@ -878,6 +1069,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("next capture started") { self.app.state == .recording }
         keyboard.model.refresh()
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         XCTAssertEqual(field.insertions, 1)
         XCTAssertFalse(field.text.contains("Cancelled phrase"))
@@ -889,6 +1081,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await stop(keyboard)
         var old = try XCTUnwrap(Shared.readResult())
         old.id = UUID().uuidString // an older result this extension never acknowledged
+        try newRequest()
         keyboard.model.micTapped()
         // Read while still idle, before the queued Start reaches the app. A stale timestamp
         // must not consume the new request, even when the old ID is not in insertedID.
@@ -899,6 +1092,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await until("next capture started") { self.app.state == .recording }
         keyboard.model.refresh()
         microphone.feed()
+        try await recorded("start")
         try await stop(keyboard)
         let latest = try XCTUnwrap(Shared.readResult())
         Shared.writeResult(latest)
@@ -1028,7 +1222,7 @@ final class DictationLifecycleTests: XCTestCase {
         try await control("config", ["upload_success": true, "refuse_stream": true])
         Shared.defaults.set(false, forKey: Shared.Key.streamPhrases)
         let (keyboard, field) = keyboard()
-        try await first(keyboard)
+        try await first(keyboard, streams: false)
         try await stop(keyboard)
         XCTAssertEqual(field.text, "Alpha phrase. Beta tail.")
         XCTAssertEqual(field.insertions, 1)
@@ -1055,7 +1249,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
-        if phrase { try await recorded("partial") } else { try await Task.sleep(for: .milliseconds(200)) }
+        if phrase { try await recorded("partial") } else { try await recorded("start") }
         microphone.feed()
         app.toggleNote()
     }
@@ -1098,6 +1292,7 @@ final class DictationLifecycleTests: XCTestCase {
         app.toggleNote()
         try await until("in-app capture started") { self.app.state == .recording }
         microphone.feed()
+        try await recorded("start")
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(store.notes.first?.text ?? "", "", "nothing shows while recording")
         microphone.feed()
@@ -1136,7 +1331,8 @@ final class DictationLifecycleTests: XCTestCase {
         XCTAssertEqual(uploads.count, 1)
         XCTAssertEqual(lastDictation["quietSource"] as? String, "upload")
 
-        try await control("reset")
+        try await control("reset", ["run": run])
+        try newRequest()
         try await control("config", ["partial": true, "final_error": true])
         store = noteApp(streamText: true, layout: false)
         try await recordNote()
