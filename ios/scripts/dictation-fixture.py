@@ -31,7 +31,7 @@ final_release.set()
 # hold_upgrade: the socket of this request number opens only after /fixture/release_upgrade.
 upgrade_release = threading.Event()
 upgrade_release.set()
-# hold_record: a sent result is recorded only after /fixture/release_record.
+# hold_record: this request number's sent result is recorded only after /fixture/release_record.
 record_release = threading.Event()
 record_release.set()
 gates = {'hold': release, 'hold_final': final_release, 'hold_upgrade': upgrade_release, 'hold_record': record_release}
@@ -261,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
                             if options.get('final_no_text'):
                                 del result['text']
                             send(result)
-                            if not record_release.wait(15): raise TimeoutError('test did not release the record')
+                            if options.get('hold_record') == self.request_number and not record_release.wait(15): raise TimeoutError('test did not release the record')
                             record('result', chars=len(text))
                         break
         except (BrokenPipeError, ConnectionResetError):

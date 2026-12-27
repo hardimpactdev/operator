@@ -432,7 +432,8 @@ The harness gives each dictation its own server address (`/run/<run>/<request>`)
 events name the request they belong to, also when a cancelled stream never connected. The fixture
 records `result` after its send succeeded, so the app can type a result before it is recorded:
 count results with `settled(succeeded:cancelled:)`, which waits for the `closed` event of the
-streams that must succeed, never right after `stop()`. A dictation that must stream waits for
+streams that must succeed, never right after `stop()`. Results of different streams can be recorded
+in any order; the stops and the typed text show the order of the dictations. A dictation that must stream waits for
 `recorded("start")` before its stop (`next` does): a stop whose socket does not open within 3 s
 falls back to the upload by design. Order test steps with the fixture's gates (`hold`, `hold_final`,
 `hold_upgrade`, `hold_record`), not sleeps.

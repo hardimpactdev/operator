@@ -136,9 +136,9 @@ final class DictationLifecycleTests: XCTestCase {
         return events
     }
 
-    /// What in `events` breaks "each of `succeeded` streamed once with 6400 samples and one result,
-    /// in that order, and nothing else did": a missing, stale, duplicate or reordered event, a
-    /// failed stream or an upload.
+    /// What in `events` breaks "each of `succeeded`, one after the other, streamed once with 6400
+    /// samples and one result, and nothing else did": a missing, stale or duplicate event, one out
+    /// of order in its stream, stops out of order, a failed stream or an upload.
     private func streamViolations(_ events: [[String: Any]], succeeded: [Int], cancelled: [Int] = []) -> [String] {
         var violations: [String] = []
         for number in succeeded {
@@ -159,8 +159,13 @@ final class DictationLifecycleTests: XCTestCase {
             if let number, cancelled.contains(number), ["upgrade", "connect", "start", "disconnect", "closed"].contains(name) { continue }
             violations.append("unexpected \(name) for request \(number.map(String.init) ?? "none")")
         }
-        let results = events.filter { $0["event"] as? String == "result" }.compactMap { $0["request"] as? Int }
-        if results != succeeded { violations.append("results came for \(results)") }
+        // A stop is recorded before its result is sent, so stops come in the order of the requests.
+        // Results are recorded after the send, each by its own stream: only their number counts.
+        func requests(_ name: String) -> [Int] {
+            events.filter { $0["event"] as? String == name }.compactMap { $0["request"] as? Int }
+        }
+        if requests("stop") != succeeded { violations.append("stops came for \(requests("stop"))") }
+        if requests("result").sorted() != succeeded.sorted() { violations.append("results came for \(requests("result"))") }
         return violations
     }
 
@@ -900,7 +905,7 @@ final class DictationLifecycleTests: XCTestCase {
     /// The app can type a result before the fixture recorded that it sent it. The gate holds the
     /// record there: a snapshot has no result yet, and the settled records have exactly one.
     func testResultCountWaitsForTheDelayedRecord() async throws {
-        try await control("config", ["hold_record": true])
+        try await control("config", ["hold_record": request + 2]) // the one after the cancelled
         let (keyboard, field) = keyboard()
         try await first(keyboard)
         let cancelled = request
@@ -918,6 +923,34 @@ final class DictationLifecycleTests: XCTestCase {
         XCTAssertEqual(field.insertions, 1)
     }
 
+    /// Two results sent and typed in order can be recorded in the other order. The gate holds the
+    /// first record until the second is there: both streams still count, each exactly once.
+    func testResultsRecordedInReverseOrderCountOnceEach() async throws {
+        try await control("config", ["hold_record": request + 1])
+        let (keyboard, field) = keyboard()
+        try await first(keyboard)
+        let one = request
+        try await recorded("start")
+        try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 1)
+        try await next(keyboard)
+        try await stop(keyboard)
+        XCTAssertEqual(field.insertions, 2)
+        let held = try await recorded("result")
+        XCTAssertEqual(results(held).map(\.request), [request], "the first record is still held")
+        XCTAssertNotEqual(streamViolations(held, succeeded: [one, request]), [])
+        try await control("release_record")
+        let recorded = results(try await settled(succeeded: [one, request]))
+        XCTAssertEqual(recorded.map(\.request), [request, one])
+        // The typed order is the request order, whatever the order of the records.
+        XCTAssertEqual(field.text, recorded.reversed().map { "Fixture dictation \($0.stream)" }.joined(separator: " "))
+        XCTAssertEqual(field.insertions, 2)
+    }
+
+    private func results(_ events: [[String: Any]]) -> [(request: Int, stream: Int)] {
+        events.filter { $0["event"] as? String == "result" }.map { ($0["request"] as? Int ?? 0, $0["id"] as? Int ?? 0) }
+    }
+
     func testStreamContractRejectsMissingStaleAndDuplicateEvents() {
         func stream(_ request: Int, _ names: [String], id: Int, samples: Int = 6400) -> [[String: Any]] {
             names.map { $0 == "stop" ? ["event": $0, "request": request, "id": id, "samples": samples, "expected": samples]
@@ -926,6 +959,10 @@ final class DictationLifecycleTests: XCTestCase {
         let whole = ["upgrade", "connect", "start", "stop", "result", "closed"]
         let one = stream(1, whole, id: 1), two = stream(2, whole, id: 2)
         XCTAssertEqual(streamViolations(one + two, succeeded: [1, 2]), [])
+        XCTAssertEqual(streamViolations(Array(one.prefix(4) + two + one.suffix(2)), succeeded: [1, 2]), [], "the first result recorded last")
+        XCTAssertNotEqual(streamViolations(two + one, succeeded: [1, 2]), [], "stops out of order")
+        XCTAssertNotEqual(streamViolations(Array(one.prefix(4) + two + two.suffix(2) + one.suffix(1)), succeeded: [1, 2]), [],
+                          "a second result does not stand in for the first")
         XCTAssertEqual(streamViolations(two, succeeded: [2], cancelled: [1]), [], "a cancelled stream may never connect")
         XCTAssertEqual(streamViolations(stream(1, ["upgrade", "disconnect", "closed"], id: 1) + two, succeeded: [2], cancelled: [1]), [])
         let rejected: [(String, [[String: Any]])] = [
