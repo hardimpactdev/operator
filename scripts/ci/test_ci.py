@@ -364,6 +364,19 @@ class PlanTest(unittest.TestCase):
             "wrong evidence": lambda: job(plan.EVIDENCE_JOB).update(name=plan.EVIDENCE_JOB + "0" * 64),
             "failed evidence": lambda: job(plan.EVIDENCE_JOB).update(conclusion="failure"),
             "own run unknown": lambda: self.own.update(event="push"),
+            "own run of another workflow": lambda: self.own.update(path=".github/workflows/other.yml"),
+            "own run of another candidate": lambda: self.own.update(head_sha=OTHER),
+            "other pull request": lambda: self.pull.update(number=8),
+            "other base repository": lambda: self.pull["base"].update(repo={"full_name": "someone/operator"}),
+            "other run repository": lambda: self.run.update(repository={"full_name": "someone/operator"}),
+            "listed as failed": lambda: self.runs.update(workflow_runs=[{**self.run, "conclusion": "failure"}]),
+            "listed with a stale head": lambda: (self.run.update(head_sha=OTHER),
+                                                 [item.update(head_sha=OTHER) for item in self.jobs["jobs"]]),
+            "two merge commits": lambda: self.run["referenced_workflows"].append(dict(self.run["referenced_workflows"][0])),
+            "merge commit of another workflow": lambda: self.run["referenced_workflows"][0].update(path=f"{REPO}/other.yml@{self.merge}"),
+            "another commit answered": lambda: self.tested.update(sha=OTHER),
+            "one job of another attempt": lambda: job("Mac suite").update(run_attempt=2),
+            "one job of another commit": lambda: job("Mac suite").update(head_sha=OTHER),
             "restarted meanwhile": lambda: self.answers.update(
                 {f"repos/{REPO}/actions/runs/100": {**self.run, "run_attempt": 2, "status": "queued", "conclusion": None}}),
             "nonsense": lambda: self.run.update(referenced_workflows=7),
@@ -556,7 +569,7 @@ class TaskCheckTest(unittest.TestCase):
             if path.startswith("ios/"):
                 self.assertTrue((ROOT / path).exists(), path)
 
-    def entry(self, system, changes, missing=(), failing=(), base=None):
+    def entry(self, system, changes, missing=(), failing=(), base=""):
         """Runs scripts/task-check.sh in a scratch checkout, with only stubbed platform tools on PATH."""
         repository = Repository(self)
         first = repository.commit({
@@ -568,12 +581,12 @@ class TaskCheckTest(unittest.TestCase):
         repository.commit(changes)
         tools = repository.root / "bin"
         tools.mkdir()
-        for tool in ("bash", "git", "xargs", "getconf", "dirname"):
-            (tools / tool).symlink_to(shutil.which(tool))
-        (tools / "python3").symlink_to(sys.executable)
         stubs = {tool: f'echo "{tool} $*" >> "{repository.root}/log"; exit {int(tool in failing)}'
                  for tool in ("xcrun", "swift", "plutil", "xcodegen", "actionlint", "composer", "php", "node", "xcodebuild") if tool not in missing}
         stubs["uname"] = f"echo {system}"
+        # The real tools by full path: macOS finds some of them by the path they were started with.
+        real = {"python3": sys.executable, **{tool: shutil.which(tool) for tool in ("bash", "git", "xargs", "getconf", "dirname")}}
+        stubs.update({tool: f'exec "{path}" "$@"' for tool, path in real.items()})
         for tool, body in stubs.items():
             (tools / tool).write_text(f"#!{shutil.which('bash')}\n{body}\n")
             (tools / tool).chmod(0o755)
@@ -582,8 +595,7 @@ class TaskCheckTest(unittest.TestCase):
             target.parent.mkdir(parents=True)
             target.write_text(f'#!{shutil.which("bash")}\necho "vp $*" >> "{repository.root}/log"\n')
             target.chmod(0o755)
-        environment = {**GIT_ENV, "PATH": str(tools), **({"TASK_CHECK_BASE": base} if base else {})}
-        environment.pop("TASK_CHECK_BASE", None) if not base else None
+        environment = {**GIT_ENV, "PATH": str(tools), "TASK_CHECK_BASE": base}
         result = subprocess.run(["bash", "scripts/task-check.sh"], cwd=repository.root, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = repository.root / "log"
         self.assertEqual(repository.git("status", "--porcelain"), "")
