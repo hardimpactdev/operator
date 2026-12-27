@@ -165,15 +165,13 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
         return SpokenWords.related(old, new) || (max(old.count, new.count) <= 4 && SpokenWords.related(heard, term))
     }
 
-    /// Whether the changed words themselves are a Dictionary name typed just as it is stored: "Claude",
-    /// but not "from" in "Import from GitHub". A first capital that opens a sentence says nothing.
+    /// Whether the changed words are typed just as a Dictionary name has them, with a capital of their
+    /// own: "New York", but not "from" in "Import from GitHub". A first capital that opens a sentence
+    /// says nothing.
     private static func typedName(_ change: Change, _ base: String) -> Bool {
-        let name = tokens(base)
-        return change.new.allSatisfy { index in
-            let word = change.target[index]
-            let telling = change.opening && index == change.new.lowerBound ? word.dropFirst() : word
-            return name.contains(word) && telling.contains(where: \.isUppercase)
-        }
+        let words = change.target[change.new].map(String.init)
+        guard !SpokenWords.occurrences(of: words, in: tokens(base).map(String.init)).isEmpty else { return false }
+        return words.joined(separator: " ").dropFirst(change.opening ? 1 : 0).contains(where: \.isUppercase)
     }
 
     /// Whether an edit gives a word the Dictionary could learn, instead of a revision of the text.

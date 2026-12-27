@@ -167,6 +167,25 @@ struct ObservedSuggestionTests {
             .map(\.heard) == ["cloud code"])
     }
 
+    @Test func nameOfCommonWordsCountsAtTheStartOfASentence() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let text = "Newark office"
+        let history = TranscriptHistory(store: StateStore(folder: folder), runs: ["a", "b", "c"].map { run($0, text) })
+        let archive = try #require(history.archive)
+        let state = DictionaryState(words: "New York")
+        try await review(history, "a", "New York office")
+        #expect(try archive.dictionarySuggestions(in: state).isEmpty)
+        try await review(history, "b", "New York office")
+        var item = try #require(try archive.dictionarySuggestions(in: state).first)
+        #expect(item.term == "New York" && item.heard == "newark" && item.count == 2 && item.acceptTitle == "Add spelling")
+        try await observe(history, "c", "Newark", "New York")
+        item = try #require(try archive.dictionarySuggestions(in: state).first)
+        #expect(item.count == 3)
+        // Not typed as the stored name, or only capitalized by its place in the sentence.
+        #expect(DictionarySuggestion.proposals(reviewed("Newark office", "New york office"), in: state).isEmpty)
+        #expect(DictionarySuggestion.proposals(reviewed("Newark office", "New york office"), in: DictionaryState(words: "New york")).isEmpty)
+    }
+
     @Test func reviewOfOnlyANamesCaseCounts() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let text = "use openai today"
