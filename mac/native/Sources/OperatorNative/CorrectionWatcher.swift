@@ -119,8 +119,6 @@ final class CorrectionWatcher {
         var element: AXUIElement
         /// Where the pasted text starts, in UTF-16 units.
         var start: Int
-        /// How many units the paste replaced.
-        var replaced: Int
         var baseline: Baseline?
         /// Keeps the focus notifications coming.
         var focus: AnyObject
@@ -159,12 +157,13 @@ final class CorrectionWatcher {
         prepared = request
     }
 
-    /// The paste landed in `element`, over `selection`. Observes the focus from here on; the first
-    /// read is `settle` later.
+    /// The paste landed in `element`, at the caret in `selection`. Observes the focus from here on;
+    /// the first read is `settle` later. A paste over selected text is not watched: an undo brings that
+    /// text back into the pasted span, where it cannot be told from a correction.
     func arm(requestId: String, element: AXUIElement, selection: CFRange?) {
         guard let request = prepared, request.requestId == requestId else { return }
         prepared = nil
-        guard let selection, selection.location >= 0, selection.length >= 0 else { return }
+        guard let selection, selection.location >= 0, selection.length == 0 else { return }
         let current = generation
         guard let focus = probe.observeFocus(request.pid, { [weak self] focused in
             guard let self, self.generation == current else { return }
@@ -172,7 +171,7 @@ final class CorrectionWatcher {
             if let focused, CFEqual(focused, element) { return }
             self.cancel()
         }) else { return }
-        active = Watch(request: request, element: element, start: selection.location, replaced: selection.length, focus: focus)
+        active = Watch(request: request, element: element, start: selection.location, focus: focus)
         later(Self.settle) { [weak self] in self?.takeBaseline() }
         for time in Self.checkpoints {
             later(time) { [weak self] in self?.check(last: time == Self.checkpoints.last) }
@@ -235,13 +234,12 @@ final class CorrectionWatcher {
               // Text before the paste changed: the pasted span is no longer where it was.
               slice.before.hashValue == baseline.before else { return .ended }
         // The span ends where the text that followed the paste starts. Both its length and its first
-        // units must agree, or existing text could pass for the pasted words after an undo.
+        // units must agree, or existing text could pass for the pasted words after an undo. A span
+        // that is gone or cannot be placed ends the watch: later text there is not a correction.
         let length = slice.count - baseline.tail - watch.start
         let following = min(baseline.tail, Self.following)
         guard length > 0, slice.text.count >= length + following,
-              Array(slice.text[length..<(length + following)]).hashValue == baseline.after,
-              // As long as what the paste replaced: an undo may have brought that back.
-              watch.replaced == 0 || length != watch.replaced else { return .unchanged }
+              Array(slice.text[length..<(length + following)]).hashValue == baseline.after else { return .ended }
         return Self.correction(pasted: String(decoding: Self.units(watch.request.text), as: UTF16.self),
                                edited: String(decoding: slice.text[..<length], as: UTF16.self))
             .map(Reading.corrected) ?? .unchanged

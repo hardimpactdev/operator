@@ -1238,7 +1238,8 @@ after 0.25 s (baseline: the pasted text must be there as sent) and at 3, 7 and 1
 (`CFEqual`), not a secure field; any doubt ends the watch. An `AXObserver` also ends it when the focus
 or the app changes between reads; an app that cannot be observed is not watched. The changed span must
 end exactly where the text after the paste starts (length and a hash of its first 20 units), so an
-undone paste or typing next to it is no correction. Between checks it keeps the transcript, two hashes
+undone paste or typing next to it is no correction; a span that is gone or cannot be placed ends the
+watch. A paste over a selection is not watched: Undo would put the old words in the span. Between checks it keeps the transcript, two hashes
 and lengths, never editor text, and it logs nothing. `observedCorrection` carries only the one or
 two changed words. The coordinator accepts it for the newest paste only and sends
 `cancelCorrectionWatch` when either switch turns off; `record` and `paste` cancel in the helper.

@@ -212,15 +212,32 @@ struct CorrectionWatcherTests {
         field.advance(to: 1); field.text = "Call Joan John Smith"
         field.advance(to: 60)
         precondition(field.pairs == ["Jon>Joan"])
-        // An undo brings back the selected word the paste replaced. Another length is a correction.
-        field = Field.pasted("Jon", before: "Call ", after: " Smith", over: "John")
-        field.advance(to: 1); field.text = "Call John Smith"
+        // Once a checkpoint saw the paste gone, what is typed there later is not compared.
+        for after in ["", "John Smith"] {
+            field = Field.pasted("Anne. ", before: "Call ", after: after)
+            field.advance(to: 1); field.text = "Call " + after
+            field.advance(to: 3.1)
+            precondition(!field.watcher.isWatching && !field.isObserved, "ends when the paste is gone")
+            let reads = field.reads.count
+            field.text = "Call Ann. " + after
+            field.advance(to: 60)
+            precondition(field.reports.isEmpty && field.reads.count == reads)
+        }
+        // An undo brings back the selected word a paste replaced, and the user types on, after the
+        // first checkpoint or before it. A paste over a selection is never read.
+        for typed in [3.5, 2.0] {
+            field = Field.pasted("Anne.", before: "Call ", over: "Ann")
+            precondition(!field.watcher.isWatching && !field.isObserved)
+            field.advance(to: 1); field.text = "Call Ann"
+            field.advance(to: typed); field.text = "Call Ann."
+            field.advance(to: 60)
+            precondition(field.reports.isEmpty && field.reads.isEmpty && field.guardChecks == 0, "undone over a selection, typing at \(typed) s")
+        }
+        // The same text at a caret is watched.
+        field = Field.pasted("Anne.", before: "Call ")
+        field.advance(to: 1); field.text = "Call Ann."
         field.advance(to: 60)
-        precondition(field.reports.isEmpty, "undone over a selection")
-        field = Field.pasted("Quen", before: "Call ", after: " Smith", over: "someone")
-        field.advance(to: 1); field.text = "Call Qwen Smith"
-        field.advance(to: 60)
-        precondition(field.pairs == ["Quen>Qwen"])
+        precondition(field.pairs == ["Anne>Ann"])
         // A correction that grows the paste, with a long text after it.
         field = Field.pasted("Ask Hauser", before: long, after: " " + long)
         field.advance(to: 1); field.text = long + "Ask Hauzerheim " + long
