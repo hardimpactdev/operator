@@ -314,6 +314,8 @@ struct TranscriptArchiveTests {
         ("I like it. Then ask Gwen about it", ["i like it then", "then ask kwen about", "ask kwen about it"], "Gwen", "Qwen", "kwen"),
         // Windows that stop inside the word or its neighbour do not contradict it.
         ("Then ask Gwen about it", ["then ask kw", "then ask kwen ab", "wen about it", "ask kwen about it"], "Gwen", "Qwen", "kwen"),
+        // A window that fits two places agrees with one that fits only this place.
+        ("Ask Ben about the build. Ask Gwen about the ticket.", ["ask kwen about", "ask kwen about the ticket"], "Gwen", "Qwen", "kwen"),
         // The same neighbours around another word are another place.
         ("Ask Gwen about the ticket. Ask Bob about it later.", ["ask kwen about the ticket", "ask bob about it later"], "Gwen", "Qwen", "kwen"),
     ])
@@ -330,6 +332,10 @@ struct TranscriptArchiveTests {
         ("Ask Gwen now", ["something else entirely"]),                   // no place for it
         ("Ask Gwen or Gwen now", ["ask kwen or quen now"]),              // pasted twice
         ("Ask Gwen now", ["ask kwen now", "ask quen now"]),              // outputs disagree
+        // Nothing covers the second clause, or only a window that also fits the first.
+        ("Ask Ben about the build. Ask Gwen about the ticket.", ["ask ken about", "ask ken about the build"]),
+        ("Ask Ben about the build. Ask Gwen about the ticket.", ["ask ken about"]),
+        ("Ask Ben about the build. Ask Gwen about the ticket.", ["ask ken about", "ask kwen about the ticket"]),
         // Neighbours that need more context, or are cut off, still show a disagreement.
         ("Ask Gwen about the ticket. Talk about it later.", ["ask kwen about", "ask quen about the ticket talk about it later"]),
         ("Ask Gwen about the ticket", ["ask quen", "ask kwen about the ticket"]),

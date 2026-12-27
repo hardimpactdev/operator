@@ -19,7 +19,9 @@ struct ObservedSuggestionTests {
     private func review(_ history: TranscriptHistory, _ id: String, _ text: String) async throws {
         let detail = try #require(try history.archive?.detail(id))
         try await history.markFault(id, source: .recognition)
-        var draft = TranscriptReviewDraft(original: detail.run.extra["recognition"]?.string)
+        // As the review page does: a second save starts from the saved correction.
+        var draft = TranscriptReviewDraft(original: detail.run.extra["recognition"]?.string,
+                                          saved: detail.corrections.last { $0.stage == .recognition })
         draft.text = text
         try await history.saveCorrection(id, stage: .recognition, draft: draft, unchanged: false)
     }
@@ -147,7 +149,9 @@ struct ObservedSuggestionTests {
 
     @Test(arguments: [("Use Kubernetes", "Use Qwen", "Qwen"), ("Use Kubernetes dev server", "Use Qwen dev server", "Qwen"),
                       ("They operated it", "They operator it", "Operator"), ("Operated by hand", "Operator by hand", "Operator"),
-                      ("They send it", "They sent it", "sent")])
+                      ("They send it", "They sent it", "sent"),
+                      ("Run Import form GitHub", "Run Import from GitHub", "Import from GitHub"),
+                      ("Imports from GitHub", "Import from GitHub", "Import from GitHub")])
     func reviewsNeedARelatedUncommonWordToo(_ original: String, _ corrected: String, _ word: String) {
         #expect(DictionarySuggestion.proposals(reviewed(original, corrected), in: DictionaryState(words: word)).isEmpty)
     }
@@ -157,6 +161,10 @@ struct ObservedSuggestionTests {
             .map(\.heard) == ["cloud"])
         #expect(DictionarySuggestion.proposals(reviewed("Run feed dev server", "Run Vite dev server"), in: DictionaryState(words: "Vite dev server"))
             .map(\.heard) == ["feed dev server"])
+        #expect(DictionarySuggestion.proposals(reviewed("Run Import from Gidhub", "Run Import from GitHub"), in: DictionaryState(words: "Import from GitHub"))
+            .map(\.heard) == ["import from gidhub"])
+        #expect(DictionarySuggestion.proposals(reviewed("Ask cloud code now", "Ask Claude code now"), in: DictionaryState(words: "Claude code"))
+            .map(\.heard) == ["cloud code"])
     }
 
     @Test func reviewOfOnlyANamesCaseCounts() async throws {
@@ -185,6 +193,27 @@ struct ObservedSuggestionTests {
         // Two reviews are enough by themselves.
         #expect(DictionarySuggestion.proposals(reviewed("use openai with github", "Use OpenAI with GitHub."), in: DictionaryState())
             .map(\.term) == ["GitHub", "OpenAI"])
+    }
+
+    @Test func secondSaveKeepsWhatTheFirstConfirmed() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let texts = ["a": "use openai with github", "b": "use openai with github", "c": "ask quen today", "d": "ask quen today"]
+        let history = TranscriptHistory(store: StateStore(folder: folder), runs: texts.keys.sorted().map { run($0, texts[$0]!) })
+        let archive = try #require(history.archive)
+        for id in ["a", "b"] {
+            try await review(history, id, "Use OpenAI with github")
+            try await review(history, id, "Use OpenAI with GitHub")
+        }
+        for id in ["c", "d"] {
+            try await review(history, id, "ask Qwen today")
+            try await review(history, id, "Ask Qwen today, please")
+            try await review(history, id, "Ask Qwen today.")
+        }
+        #expect(try archive.dictionarySuggestions(in: DictionaryState()).map(\.term) == ["GitHub", "OpenAI", "Qwen"])
+        // A withdrawn review confirms nothing until its words are edited again.
+        try await history.markFault("a", source: .neither)
+        try await review(history, "a", "Use OpenAI with GitHub!")
+        #expect(try archive.dictionarySuggestions(in: DictionaryState()).map(\.term) == ["Qwen"])
     }
 
     @Test func inheritedCaseIsNotConfirmedByAnotherEdit() {

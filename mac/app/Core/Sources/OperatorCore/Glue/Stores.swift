@@ -125,8 +125,9 @@ public final class TranscriptHistory: DictationRunSink {
         try await Task.detached {
             var review: String?
             if stage == .recognition, !unchanged {
-                if DictionarySuggestion.editedSpelling(draft) {
-                    review = try archive.recognitionFaultID(id)
+                let active = try archive.recognitionFaultIDs(id)
+                if DictionarySuggestion.editedSpelling(draft, confirmed: draft.saved?.spellingReview.map(active.contains) ?? false) {
+                    review = active.last
                 } else if let saved = draft.saved, saved.target == target {
                     review = saved.spellingReview
                 }

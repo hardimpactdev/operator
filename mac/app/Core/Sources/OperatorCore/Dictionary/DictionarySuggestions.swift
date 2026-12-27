@@ -128,19 +128,24 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
     private static func edit(_ from: [String], _ to: [String]) -> (old: Range<Int>, new: Range<Int>) { SpokenWords.edit(from, to) }
     private static func contiguous(_ words: ArraySlice<Substring>) -> Bool { SpokenWords.contiguous(words) }
 
-    /// Editing another part of an old review must not confirm an inherited spelling.
-    static func editedSpelling(_ draft: TranscriptReviewDraft) -> Bool {
+    /// Whether a review confirms every spelling it would be evidence for. Editing another part of an
+    /// old review must not confirm an inherited spelling, unless the saved review already did
+    /// (`confirmed`).
+    static func editedSpelling(_ draft: TranscriptReviewDraft, confirmed: Bool = false) -> Bool {
         guard let original = draft.original else { return false }
-        let from = tokens(original), target = tokens(draft.text)
-        let change = SpokenWords.change(from, target)
-        guard !change.old.isEmpty, !change.new.isEmpty else { return false }
-        guard let previous = draft.saved else { return true }
-        let last = tokens(previous.target)
-        // Changing only the case of an already corrected word does not confirm the word.
-        if from[change.old].map({ $0.lowercased() }) != target[change.new].map({ $0.lowercased() }) {
-            return edit(last.map { $0.lowercased() }, target.map { $0.lowercased() }).new == change.new
+        let changes = Change.all(Evidence(run: "", app: nil, original: original, corrected: draft.text))
+            .filter { !$0.old.isEmpty && !$0.new.isEmpty }
+        guard !changes.isEmpty else { return false }
+        guard let previous = draft.saved, !confirmed else { return true }
+        let last = tokens(previous.target).map(String.init), target = tokens(draft.text).map(String.init)
+        return changes.allSatisfy { change in
+            // Changing only the case of an already corrected word does not confirm the word.
+            let was = change.caseOnly ? last : last.map { $0.lowercased() }
+            let now = change.caseOnly ? target : target.map { $0.lowercased() }
+            if was.count == now.count { return change.new.allSatisfy { was[$0] != now[$0] } }
+            let edited = edit(was, now)
+            return change.new.allSatisfy { edited.new.contains($0) && !was[edited.old].contains(now[$0]) }
         }
-        return SpokenWords.change(last, target).new == change.new
     }
 
     /// Only common words before and after: the user changed the text, not a misheard name.
@@ -160,12 +165,15 @@ public struct DictionarySuggestion: Identifiable, Hashable, Sendable {
         return SpokenWords.related(old, new) || (max(old.count, new.count) <= 4 && SpokenWords.related(heard, term))
     }
 
-    /// Whether the user typed a Dictionary name just as it is stored. "Operator" at the start of a
-    /// sentence can also be the common word.
+    /// Whether the changed words themselves are a Dictionary name typed just as it is stored: "Claude",
+    /// but not "from" in "Import from GitHub". A first capital that opens a sentence says nothing.
     private static func typedName(_ change: Change, _ base: String) -> Bool {
         let name = tokens(base)
-        return base != base.lowercased() && change.target[change.new].allSatisfy(name.contains)
-            && (!change.opening || base.dropFirst().contains(where: \.isUppercase))
+        return change.new.allSatisfy { index in
+            let word = change.target[index]
+            let telling = change.opening && index == change.new.lowerBound ? word.dropFirst() : word
+            return name.contains(word) && telling.contains(where: \.isUppercase)
+        }
     }
 
     /// Whether an edit gives a word the Dictionary could learn, instead of a revision of the text.

@@ -315,11 +315,11 @@ public final class TranscriptArchive: @unchecked Sendable {
         return fields["output"]?.string.flatMap { $0.isJSBlank ? nil : $0 }
     }
 
-    func recognitionFaultID(_ id: String) throws -> String? {
+    /// The marks since recognition was last marked wrong, oldest first. Empty when it is not.
+    func recognitionFaultIDs(_ id: String) throws -> [String] {
         try synchronized {
-            let latest: [Fault] = try rows("SELECT json FROM faults WHERE run=? ORDER BY sequence DESC LIMIT 1", id)
-            guard let mark = latest.first, mark.source.isWrong(.recognition) else { return nil }
-            return mark.id
+            let marks: [Fault] = try rows("SELECT json FROM faults WHERE run=? ORDER BY sequence DESC", id)
+            return marks.prefix { $0.source.isWrong(.recognition) }.map(\.id).reversed()
         }
     }
 

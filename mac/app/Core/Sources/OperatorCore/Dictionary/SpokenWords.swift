@@ -58,7 +58,8 @@ enum SpokenWords {
 
     /// What the recognizer wrote where `text` has the changed words of `pasted`, with the unchanged
     /// words of `pasted` around it. Nil unless an output has both neighbours of the change around one
-    /// to three words, and no output that may cover the same place says otherwise.
+    /// to three words and fits no other place of the text as well, and no output that may cover the
+    /// same place says otherwise.
     static func heard(pasted: String, edited: String, in text: String, raw outputs: [String]) -> String? {
         let span = tokens(pasted)
         let change = change(span, tokens(edited)).old
@@ -74,16 +75,20 @@ enum SpokenWords {
 
         var found: [String: String] = [:]
         var raws: [[String]] = []
+        var placed = false
         for output in outputs {
             let words = tokens(output)
             let raw = (whole ? [start] : []) + words.map { $0.lowercased() } + (whole ? [end] : [])
             raws.append(raw)
             for candidate in gaps(in: raw, like: gap, of: final) {
                 let context = shared(raw, candidate, final, gap)
-                // The same neighbours can stand around another word of the text.
-                if elsewhere.contains(where: { other in
-                    shared(raw, candidate, final, other) + (raw[candidate] == final[other] ? other.count : 0) > context
-                }) { continue }
+                // The same neighbours can stand around another word of the text. An output that fits
+                // both places can contradict a match, but is no evidence for one.
+                let rival = elsewhere.map { other in
+                    shared(raw, candidate, final, other) + (raw[candidate] == final[other] ? other.count : 0)
+                }.max() ?? 0
+                if rival > context { continue }
+                if rival < context { placed = true }
                 let offset = whole ? 1 : 0
                 let match = words[(candidate.lowerBound - offset)..<(candidate.upperBound - offset)]
                 guard contiguous(match), sameWords(Array(raw[candidate]), Array(final[gap])) else { return nil }
@@ -91,7 +96,7 @@ enum SpokenWords {
                 found[heard.lowercased()] = heard
             }
         }
-        guard found.count == 1, let (key, match) = found.first else { return nil }
+        guard placed, found.count == 1, let (key, match) = found.first else { return nil }
         // An output can end, or differ, right beside the word. It must not contradict the match.
         let heard = tokens(key).map(String.init)
         func mirrored(_ words: [String]) -> [String] { words.reversed().map { String($0.reversed()) } }
