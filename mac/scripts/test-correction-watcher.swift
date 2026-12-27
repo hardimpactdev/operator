@@ -76,10 +76,11 @@ final class Field {
     }
 
     /// Pastes `text` between `before` and `after`, and starts the watch.
-    static func pasted(_ text: String, before: String = "", after: String = "", over replaced: String = "", app: String = "com.apple.Notes") -> Field {
+    static func pasted(_ text: String, before: String = "", after: String = "", over replaced: String = "", seen: Bool = true, app: String = "com.apple.Notes") -> Field {
         let field = Field(before + replaced + after)
         let selection = CFRange(location: before.utf16.count, length: replaced.utf16.count)
-        field.selection = selection
+        // Unseen: the paste landed before the selection could be read.
+        field.selection = seen ? selection : CFRange(location: selection.location, length: 0)
         field.watcher.prepare(CorrectionRequest(requestId: "r1", text: text, pid: 7, appId: app, appName: "Notes"))
         field.watcher.noteReplaced(requestId: "r1", element: field.element, selection: selection)
         field.text = before + text + after
@@ -247,6 +248,11 @@ struct CorrectionWatcherTests {
         // A paste over a selection: a correction counts, also of a lone word next to other text.
         for (pasted, fixed, selected) in [("Ask Quen now.", "Ask Qwen now.", "someone"), ("Ask Quen now.", "Ask Qwen now.", "Please tell someone about it"),
                                           ("Quen", "Qwen", "Hauser"), ("Ask Quen now.", "Ask Qwen now.", "Ask Quen today"),
+                                          // The name was in the old text too, which did not come back.
+                                          ("Ask Quen now.", "Ask Qwen now.", "Email Qwen tomorrow."), ("Ask Quen now.", "Ask Qwen now.", "Qwen"),
+                                          ("Ask Quen now.", "Ask Qwen now.", "Ask Qwen tomorrow."), ("Ask Quen now.", "Ask Qwen now.", "Now ask Qwen"),
+                                          // Dictated again and misheard again.
+                                          ("Ask Quen now.", "Ask Qwen now.", "Ask Quen now."),
                                           ("Ask Quen now.", "Ask Qwen now.", long)] {
             field = Field.pasted(pasted, before: "Call ", after: " Smith", over: selected)
             precondition(field.reads.count == 1 && field.reads[0].location == 5
@@ -272,16 +278,40 @@ struct CorrectionWatcherTests {
                 precondition(time < 3 || field.reads.count == reads)
             }
         }
-        // The selection was gone before it could be read, or a guard refused: not watched.
-        for change in [{ $0.selection = CFRange(location: 0, length: 0) }, { $0.secureInput = true }, { $0.focused = nil }] as [(Field) -> Void] {
+        // A selection that could not be read: unchanged words of the paste show that it was not undone.
+        for selected in ["Email Qwen tomorrow.", "someone", "Ask someone", long] {
+            for time in [1.0, 5.0] {
+                field = Field.pasted("Ask Quen now.", before: "So ", after: " Bye", over: selected, seen: false)
+                field.advance(to: time); field.text = "So Ask Qwen now. Bye"
+                field.advance(to: 60)
+                precondition(field.pairs == ["Quen>Qwen"], "fixed over unread \(selected)")
+            }
+        }
+        // Undone: a lone word, or a text as long as the selection with no word added.
+        for (pasted, selected) in [("Anne.", "Ann"), ("Ask Quen now.", "Ask Qwen now")] {
+            for time in [3.5, 2.0] {
+                field = Field.pasted(pasted, before: "So ", over: selected, seen: false)
+                field.advance(to: 1); field.text = "So " + selected
+                field.advance(to: time)
+                precondition(field.watcher.isWatching == (time < 3))
+                field.text = "So " + selected + "."
+                field.advance(to: 60)
+                precondition(field.reports.isEmpty, "undone over unread \(selected), typing at \(time) s")
+            }
+        }
+        // The same with the rest of the selection deleted by hand: no length gives a lone word away.
+        field = Field.pasted("Anne.", before: "So ", over: "Ann today", seen: false)
+        field.advance(to: 1); field.text = "So Ann."
+        field.advance(to: 60)
+        precondition(field.reports.isEmpty, "a lone word over an unread selection")
+        // Guards hold for the selection too.
+        for change in [{ $0.secureInput = true }, { $0.focused = nil }, { $0.secureField = true }, { $0.frontmost = 8 }] as [(Field) -> Void] {
             field = Field("Ann")
             field.selection = CFRange(location: 0, length: 3)
-            let selection = field.selection
             change(field)
             field.watcher.prepare(CorrectionRequest(requestId: "r1", text: "Anne", pid: 7, appId: "com.apple.Notes", appName: "Notes"))
-            field.watcher.noteReplaced(requestId: "r1", element: field.element, selection: selection)
-            field.watcher.arm(requestId: "r1", element: field.element, selection: selection)
-            precondition(!field.watcher.isWatching && !field.isObserved)
+            field.watcher.noteReplaced(requestId: "r1", element: field.element, selection: field.selection)
+            precondition(field.reads.isEmpty)
         }
 
         // Typed on at the end of an intact paste, before existing text.
