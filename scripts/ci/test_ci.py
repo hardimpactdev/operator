@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+"""Tests for the path selector, the CI planner, the gates in ci.yml and scripts/task-check.sh.
+
+    python3 scripts/ci/test_ci.py [name of a test or class]
+
+Needs git and bash, no network. Every API answer, commit and tool here is synthetic.
+"""
+import copy
+import itertools
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+import affected
+import plan
+import task_check
+from affected import SUITES, changed_paths, everything, select, suites_for
+
+ROOT = Path(__file__).resolve().parents[2]
+CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+REPO = "hardimpactdev/operator"
+KIT, OTHER = "d" * 40, "e" * 40
+GIT_ENV = {
+    **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+    "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
+}
+PR_5 = """mac/AGENTS.md mac/app/App/Dictionary/DictionaryPage.swift mac/app/App/MacDemo.swift
+    mac/app/Core/Sources/OperatorCore/Settings/Settings.swift mac/docs/dictionary-notes.md mac/docs/privacy.md
+    mac/native/Sources/OperatorNative/CorrectionWatcher.swift mac/scripts/run-native.sh mac/scripts/test.sh""".split()
+
+
+class Repository:
+    """A scratch git repository."""
+
+    def __init__(self, test):
+        self.root = Path(tempfile.mkdtemp(prefix="operator-ci-test."))
+        test.addCleanup(shutil.rmtree, self.root)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], env=GIT_ENV, check=True, stdout=subprocess.PIPE).stdout.decode().strip()
+
+    def commit(self, files, message="change"):
+        for path, content in files.items():
+            target = self.root / path
+            if content is None:
+                target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+
+class SelectorTest(unittest.TestCase):
+    def assertSelects(self, paths, *suites):
+        self.assertEqual(select(paths).suites, frozenset(suites), paths)
+
+    def test_ordinary_changes_select_their_own_suite(self):
+        self.assertSelects(PR_5, "mac")
+        self.assertSelects(["ios/AGENTS.md", "ios/App/RecordingLive.swift", "ios/scripts/dictation-fixture.py"], "ios")
+        self.assertSelects(["ios/Shared/ProductStorage.swift"], "ios")
+        self.assertSelects(["server/web/app/Models/User.php"], "server")
+        self.assertSelects(["server/engine/operator_server/server.py"], "server")
+
+    def test_shared_inputs_select_every_consumer(self):
+        self.assertSelects(["ios/Shared/VoiceMotion.swift"], "mac", "ios")
+        self.assertSelects(["ios/Shared/VoiceBarPath.swift"], "mac", "ios")
+        self.assertSelects(["mac/docs/privacy.md"], "mac")
+        self.assertSelects(["mac/package.json", "mac/bun.lock"], "mac")
+        self.assertSelects(["ios/project.yml"], "ios")
+        self.assertSelects(["server/web/composer.lock"], "server")
+        # `vp check` checks the format of Markdown in server/web.
+        self.assertSelects(["server/web/AGENTS.md"], "server")
+        for path in ("branding/operator.svg", "scripts/generate-branding.py", "scripts/generate-branding.sh"):
+            self.assertSelects([path], *SUITES)
+
+    def test_ci_and_unknown_paths_select_everything(self):
+        for path in (".github/workflows/ci.yml", ".github/workflows/apple-signing-inputs.yml", ".github/actionlint.yaml",
+                     "scripts/ci/affected.py", "scripts/task-check.sh", ".gitignore", ".gitmodules", "shared/Client.swift",
+                     "Makefile", "docs/new.md", "macOS/App.swift"):
+            self.assertSelects([path], *SUITES)
+
+    def test_documents_without_a_consumer_select_nothing(self):
+        self.assertSelects(["README.md", "AGENTS.md", "LICENSE", "mac/README.md", "mac/docs/routines.md", "ios/AGENTS.md",
+                            "server/README.md", "server/docs/platform.md", "branding/README.md", ".mcp.json",
+                            ".agents/skills/evaluate-speech-model/SKILL.md"])
+
+    def test_mixed_paths_select_the_union(self):
+        self.assertSelects(["README.md", "mac/src/App.tsx", "server/web/routes/web.php"], "mac", "server")
+        self.assertSelects(["README.md", "ios/App/Info.plist", "something-new"], *SUITES)
+
+    def test_sources_outside_a_project_select_that_project(self):
+        spec = (ROOT / "mac/app/project.yml").read_text(encoding="utf-8")
+        outside = re.findall(r"- path: (\.\./\S+)", spec)
+        self.assertGreaterEqual(len(outside), 3)
+        for path in outside:
+            self.assertIn("mac", suites_for(os.path.normpath(f"mac/app/{path}")), path)
+        web = "".join(path.read_text(encoding="utf-8") for path in (ROOT / "server/web/tests").rglob("*.php"))
+        for path in re.findall(r"base_path\('(\.\./[^']+)'\)", web):
+            self.assertIn("server", suites_for(os.path.normpath(f"server/web/{path}")), path)
+        for script in (ROOT / "mac/scripts").glob("*.sh"):
+            for path in re.findall(r"(?<!\S)\.\./(ios/\S+\.swift)", script.read_text(encoding="utf-8")):
+                self.assertIn("mac", suites_for(path), path)
+
+    def test_only_documents_and_agent_settings_are_ignored(self):
+        for path in affected.git(ROOT, "ls-files", "-z").split("\0"):
+            if path and not suites_for(path):
+                self.assertRegex(path, r"\.md$|^(LICENSE|NOTICE|THIRD-PARTY-NOTICES|\.mcp\.json)$|^\.(agents|claude|codex)/")
+
+    def test_deletes_and_both_sides_of_a_rename_count(self):
+        repository = Repository(self)
+        base = repository.commit({"mac/a.swift": "a\n" * 50, "ios/b.swift": "b\n", "server/web/c.php": "c\n"})
+        renamed = repository.commit({"mac/a.swift": None, "ios/a.swift": "a\n" * 50})
+        self.assertEqual(select(changed_paths(repository.root, base, renamed)).suites, {"mac", "ios"})
+        deleted = repository.commit({"server/web/c.php": None})
+        self.assertEqual(changed_paths(repository.root, renamed, deleted), ("server/web/c.php",))
+
+    def test_large_diffs_and_odd_names_are_complete(self):
+        repository = Repository(self)
+        base = repository.commit({"README.md": "x"})
+        files = {f"mac/docs/note-{number}.md": "x" for number in range(4000)}
+        files.update({"server/web/z\u00e9\n name.php": "x"})
+        head = repository.commit(files)
+        paths = changed_paths(repository.root, base, head)
+        self.assertEqual(len(paths), 4001)
+        self.assertEqual(select(paths).suites, {"server"})
+
+
+class FakeApi:
+    def __init__(self, answers):
+        self.answers = answers
+        self.calls = []
+
+    def get(self, path, **query):
+        self.calls.append((path, query))
+        answer = self.answers.get(path)
+        if isinstance(answer, list) and answer and isinstance(answer[0], tuple):
+            answer = answer.pop(0)[0] if len(answer) > 1 else answer[0][0]
+        if answer is None:
+            raise plan.NoProof(f"GitHub API {path}: HTTP 403")
+        return copy.deepcopy(answer)
+
+
+class PlanTest(unittest.TestCase):
+    """One pull request with a mac/ change, its tested merge commit and its squashed queue candidate."""
+
+    changes = {"mac/App.swift": "new"}
+
+    def setUp(self):
+        self.repository = Repository(self)
+        self.base = self.repository.commit({
+            "README.md": "x", "mac/App.swift": "old", "ios/App.swift": "x", "server/web/a.php": "x",
+            ".github/workflows/ci.yml": "x", "scripts/ci/plan.py": "x",
+        })
+        self.repository.git("checkout", "-q", "-b", "task")
+        self.head = self.repository.commit(self.changes)
+        self.repository.git("checkout", "-q", "--detach", self.base)
+        self.repository.git("merge", "-q", "--no-ff", "-m", "merge", self.head)
+        self.merge = self.repository.git("rev-parse", "HEAD")
+        self.tree = self.repository.git("rev-parse", "HEAD^{tree}")
+        self.pr_payload = {"pull_request": {"number": 7, "head": {"sha": self.head}}}
+        self.pr_outputs, _, _ = self.plan("pull_request", self.pr_payload, FakeApi({}), run_id="100")
+        self.candidate = self.queue(self.base)
+        self.answers = self.github()
+
+    def queue(self, base, tree=None):
+        candidate = self.repository.git("commit-tree", tree or self.tree, "-p", base, "-m", "squashed (#7)")
+        self.repository.git("checkout", "-q", "--detach", candidate)
+        self.queue_payload = {"merge_group": {
+            "base_sha": base, "base_ref": "refs/heads/main", "head_sha": candidate,
+            "head_ref": f"refs/heads/gh-readonly-queue/main/pr-7-{base}"}}
+        return candidate
+
+    def github(self):
+        selected = {suite for suite in SUITES if self.pr_outputs[suite] == "run"}
+        results = {name: "success" for name in plan.GATE_JOBS}
+        results.update({job: "success" if suite in selected else "skipped" for suite, job in plan.SUITE_JOBS.items()})
+        results.update({plan.SIGNING_JOB: "skipped", plan.EVIDENCE_JOB + self.pr_outputs["evidence"]: "success"})
+        self.run = {
+            "id": 100, "workflow_id": 9, "path": plan.WORKFLOW, "event": "pull_request", "head_sha": self.head,
+            "status": "completed", "conclusion": "success", "run_attempt": 1,
+            "repository": {"full_name": REPO}, "head_repository": {"full_name": REPO},
+            "referenced_workflows": [{"path": f"{REPO}/{plan.SIGNING_WORKFLOW}@{self.merge}", "sha": self.merge, "ref": "refs/pull/7/merge"}]}
+        self.jobs = {"total_count": len(results), "jobs": [
+            {"name": name, "status": "completed", "conclusion": result, "run_attempt": 1, "run_id": 100, "head_sha": self.head}
+            for name, result in results.items()]}
+        self.runs = {"total_count": 1, "workflow_runs": [self.run]}
+        self.pull = {"number": 7, "state": "open", "head": {"sha": self.head, "repo": {"full_name": REPO}},
+                     "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        self.own = {"id": 200, "workflow_id": 9, "path": plan.WORKFLOW, "event": "merge_group", "head_sha": self.candidate}
+        self.tested = {"sha": self.merge, "tree": {"sha": self.tree}, "parents": [{"sha": self.base}, {"sha": self.head}]}
+        self.rules = [{"type": "merge_queue", "parameters": {"grouping_strategy": "ALLGREEN"}}, {"type": "required_status_checks"}]
+        prefix = f"repos/{REPO}"
+        return {
+            f"{prefix}/rules/branches/main": self.rules,
+            f"{prefix}/pulls/7": self.pull,
+            f"{prefix}/actions/runs/200": self.own,
+            f"{prefix}/actions/workflows/9/runs": self.runs,
+            f"{prefix}/actions/runs/100": self.run,
+            f"{prefix}/actions/runs/100/attempts/1/jobs": self.jobs,
+            f"{prefix}/git/commits/{self.merge}": self.tested,
+        }
+
+    def plan(self, event, payload, api, run_id="200", kit=KIT):
+        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ID": run_id, "GITHUB_RUN_ATTEMPT": "1"}
+        return plan.build_plan(self.repository.root, event, payload, env, api, lambda: kit)
+
+    def decisions(self, kit=KIT):
+        outputs, _, self.note = self.plan("merge_group", self.queue_payload, FakeApi(self.answers), kit=kit)
+        return {suite: outputs[suite] for suite in SUITES}
+
+    def assertRunsAffected(self, reason=None, **options):
+        self.assertEqual(self.decisions(**options), {"mac": "run", "ios": "skip", "server": "skip"})
+        self.assertIn("No reuse", self.note)
+        if reason:
+            self.assertIn(reason, self.note)
+
+    def assertRunsEverything(self):
+        self.assertEqual(self.decisions(), dict.fromkeys(SUITES, "run"))
+
+    # Selection by event
+
+    def test_pull_request_runs_the_affected_suite_and_records_evidence(self):
+        self.assertEqual([self.pr_outputs[suite] for suite in SUITES], ["run", "skip", "skip"])
+        self.assertEqual(self.pr_outputs["design_kit"], KIT)
+        self.assertRegex(self.pr_outputs["evidence"], r"^[0-9a-f]{64}$")
+
+    def test_push_runs_everything_and_looks_nothing_up(self):
+        api = FakeApi({})
+        outputs, _, _ = self.plan("push", {}, api)
+        self.assertEqual([outputs[suite] for suite in SUITES], ["run"] * 3)
+        self.assertEqual((api.calls, outputs["evidence"], outputs["reused_run"]), ([], "", ""))
+
+    def test_pull_request_checkout_that_is_not_its_merge_runs_everything(self):
+        outputs, _, _ = self.plan("pull_request", self.pr_payload, FakeApi({}))
+        self.assertEqual([outputs[suite] for suite in SUITES], ["run"] * 3)
+        self.assertEqual(outputs["evidence"], "")
+
+    def test_documents_only_select_nothing(self):
+        tree_source = self.repository
+        tree_source.git("checkout", "-q", "--detach", self.base)
+        tree_source.commit({"README.md": "y"})
+        self.queue(self.base, tree_source.git("rev-parse", "HEAD^{tree}"))
+        self.assertEqual(self.decisions(), dict.fromkeys(SUITES, "skip"))
+
+    def test_missing_base_or_empty_change_runs_everything(self):
+        self.queue_payload["merge_group"]["base_sha"] = OTHER
+        self.assertRunsEverything()
+        self.queue(self.base, self.repository.git("rev-parse", f"{self.base}^{{tree}}"))
+        self.assertRunsEverything()
+
+    def test_other_grouping_or_unreadable_rules_run_everything(self):
+        path = f"repos/{REPO}/rules/branches/main"
+        for rules in ([{"type": "merge_queue", "parameters": {"grouping_strategy": "HEADGREEN"}}], [], None, {"message": "x"}, [{}]):
+            with self.subTest(rules=rules):
+                self.answers[path] = rules
+                self.assertRunsEverything()
+
+    def test_unresolved_design_kit_stops_the_plan(self):
+        def broken():
+            raise affected.GitError("git ls-remote failed with exit 128")
+        with self.assertRaises(affected.GitError):
+            plan.build_plan(self.repository.root, "push", {}, {"GITHUB_REPOSITORY": REPO}, FakeApi({}), broken)
+
+    # Reuse
+
+    def test_identical_solo_candidate_reuses_the_pull_request_run(self):
+        self.assertEqual(self.decisions(), {"mac": "reuse", "ios": "skip", "server": "skip"}, self.note)
+        self.assertIn("Reused the results of run 100", self.note)
+
+    def test_reuse_reads_only(self):
+        api = FakeApi(self.answers)
+        self.plan("merge_group", self.queue_payload, api)
+        runs = [query for path, query in api.calls if path.endswith("workflows/9/runs")]
+        self.assertEqual(runs, [{"event": "pull_request", "head_sha": self.head, "per_page": 100}])
+        self.assertNotRegex((ROOT / "scripts/ci/plan.py").read_text(), r"method=|data=|artifacts")
+
+    def test_changed_base_or_predecessor_runs(self):
+        # The entry ahead changed ios/ only, so this entry still selects just mac.
+        self.repository.git("checkout", "-q", "--detach", self.base)
+        ahead = self.repository.commit({"ios/App.swift": "ahead"})
+        stacked = self.repository.commit({"mac/App.swift": "new"})
+        self.own["head_sha"] = self.queue(ahead, self.repository.git("rev-parse", f"{stacked}^{{tree}}"))
+        self.assertRunsAffected("another base or head")
+        # The same tree on another base commit does not count either.
+        same = self.repository.git("commit-tree", f"{self.base}^{{tree}}", "-p", self.base, "-m", "same tree")
+        self.own["head_sha"] = self.queue(same)
+        self.assertRunsAffected("another base or head")
+
+    def test_changed_candidate_tree_runs(self):
+        self.repository.git("checkout", "-q", "--detach", self.base)
+        self.repository.commit({"mac/App.swift": "different"})
+        self.own["head_sha"] = self.queue(self.base, self.repository.git("rev-parse", "HEAD^{tree}"))
+        self.assertRunsAffected("tested tree differs")
+
+    def test_candidate_with_more_than_one_commit_runs(self):
+        first = self.repository.git("commit-tree", f"{self.base}^{{tree}}", "-p", self.base, "-m", "first")
+        self.own["head_sha"] = self.queue(first)
+        self.queue_payload["merge_group"]["base_sha"] = self.base
+        self.assertRunsAffected("not one squashed pull request")
+
+    def test_changed_design_kit_runs(self):
+        self.assertRunsAffected("evidence differs", kit=OTHER)
+
+    def test_changed_selection_or_planner_runs(self):
+        for change in ({"suites": {"mac", "ios"}}, {"run_attempt": 2}, {"run_id": 101}, {"pr": 8}):
+            with self.subTest(change=change):
+                inputs = dict(repository=REPO, pr=7, head=self.head, merge=self.merge, base=self.base, design_kit=KIT,
+                              suites={"mac"}, run_id=100, run_attempt=1)
+                self.assertEqual(plan.evidence_digest(self.repository.root, **inputs), self.pr_outputs["evidence"])
+                self.assertNotEqual(plan.evidence_digest(self.repository.root, **{**inputs, **change}), self.pr_outputs["evidence"])
+
+    def test_every_doubt_about_the_run_runs(self):
+        def job(name):
+            return next(item for item in self.jobs["jobs"] if item["name"].startswith(name))
+
+        doubts = {
+            "failed run": lambda: self.run.update(conclusion="failure"),
+            "cancelled run": lambda: self.run.update(conclusion="cancelled"),
+            "other workflow": lambda: self.run.update(workflow_id=10),
+            "other workflow file": lambda: self.run.update(path=".github/workflows/other.yml"),
+            "other event": lambda: self.run.update(event="push"),
+            "stale head": lambda: self.run.update(head_sha=OTHER),
+            "fork run": lambda: self.run.update(head_repository={"full_name": "someone/operator"}),
+            "fork pull request": lambda: self.pull["head"].update(repo={"full_name": "someone/operator"}),
+            "deleted fork": lambda: self.pull["head"].update(repo=None),
+            "closed pull request": lambda: self.pull.update(state="closed"),
+            "other base branch": lambda: self.pull["base"].update(ref="release"),
+            "pushed again": lambda: self.pull["head"].update(sha=OTHER),
+            "no run": lambda: self.runs.update(total_count=0, workflow_runs=[]),
+            "two runs": lambda: self.runs.update(total_count=2, workflow_runs=[self.run, self.run]),
+            "unlisted run": lambda: self.runs.update(total_count=2),
+            "no merge commit": lambda: self.run.update(referenced_workflows=[]),
+            "other pull request's merge": lambda: self.run["referenced_workflows"][0].update(ref="refs/pull/8/merge"),
+            "invalid merge commit": lambda: self.run["referenced_workflows"][0].update(sha="main"),
+            "tested on another base": lambda: self.tested.update(parents=[{"sha": OTHER}, {"sha": self.head}]),
+            "tested another tree": lambda: self.tested.update(tree={"sha": OTHER}),
+            "partial rerun": lambda: (self.run.update(run_attempt=2), self.answers.update(
+                {f"repos/{REPO}/actions/runs/100/attempts/2/jobs": self.jobs}), job("Mac suite").update(run_attempt=2)),
+            "full rerun with old evidence": lambda: (self.run.update(run_attempt=2), self.answers.update(
+                {f"repos/{REPO}/actions/runs/100/attempts/2/jobs": self.jobs}),
+                [item.update(run_attempt=2) for item in self.jobs["jobs"]]),
+            "failed suite": lambda: job("Mac suite").update(conclusion="failure"),
+            "skipped suite": lambda: job("Mac suite").update(conclusion="skipped"),
+            "failed gate": lambda: job("Required checks").update(conclusion="failure"),
+            "unselected suite ran": lambda: job("iOS suite").update(conclusion="success"),
+            "missing job": lambda: self.jobs.update(total_count=10, jobs=self.jobs["jobs"][1:]),
+            "incomplete job list": lambda: self.jobs.update(total_count=12),
+            "duplicate job": lambda: self.jobs["jobs"].append(dict(job("Mac suite"))),
+            "job of another run": lambda: job("Mac suite").update(run_id=99),
+            "unknown job": lambda: self.jobs["jobs"].append({**job("Mac suite"), "name": "Extra"}),
+            "no evidence": lambda: self.jobs["jobs"].remove(job(plan.EVIDENCE_JOB)),
+            "wrong evidence": lambda: job(plan.EVIDENCE_JOB).update(name=plan.EVIDENCE_JOB + "0" * 64),
+            "failed evidence": lambda: job(plan.EVIDENCE_JOB).update(conclusion="failure"),
+            "own run unknown": lambda: self.own.update(event="push"),
+            "restarted meanwhile": lambda: self.answers.update(
+                {f"repos/{REPO}/actions/runs/100": {**self.run, "run_attempt": 2, "status": "queued", "conclusion": None}}),
+            "nonsense": lambda: self.run.update(referenced_workflows=7),
+        }
+        for name, doubt in doubts.items():
+            with self.subTest(name):
+                self.answers = self.github()
+                doubt()
+                # Keep the list's own count right unless the count is the point.
+                if name in ("duplicate job", "unknown job", "no evidence"):
+                    self.jobs["total_count"] = len(self.jobs["jobs"])
+                self.assertRunsAffected()
+
+    def test_any_denied_api_call_runs(self):
+        for path in list(self.answers):
+            if "/rules/" in path:
+                continue
+            with self.subTest(path):
+                self.answers = self.github()
+                self.answers[path] = None
+                self.assertRunsAffected("HTTP 403")
+
+    def test_waits_only_for_a_run_that_already_passed_its_required_checks(self):
+        unfinished = {**self.run, "status": "in_progress", "conclusion": None}
+        self.runs["workflow_runs"] = [unfinished]
+        slept = []
+
+        def prove(clock=lambda: 0):
+            return plan.prove(self.repository.root, self.queue_payload, REPO, "200", {"mac"}, KIT, FakeApi(self.answers), slept.append, clock)
+
+        self.assertEqual((prove(), slept), (100, [plan.POLL_SECONDS]))
+        self.answers[f"repos/{REPO}/actions/runs/100"] = unfinished
+        ticks = itertools.count(0, 50)
+        with self.assertRaisesRegex(plan.NoProof, "in time"):
+            prove(lambda: next(ticks))
+        slept.clear()
+        next(job for job in self.jobs["jobs"] if job["name"] == "Mac: build and tests").update(status="in_progress", conclusion=None)
+        with self.assertRaisesRegex(plan.NoProof, "still testing"):
+            prove()
+        self.assertEqual(slept, [])
+
+    def test_report_keeps_hostile_names_on_one_line(self):
+        outputs = {**dict.fromkeys(SUITES, "run"), "design_kit": KIT}
+        text = plan.report(outputs, select(["mac/a\n::error::x"]), "")
+        self.assertNotRegex(text, r"(?m)^::")
+
+
+def job(name):
+    """The text of one job in ci.yml."""
+    return re.search(rf"(?ms)^  {name}:\n.*?(?=^  \S|\Z)", CI)[0]
+
+
+def script(name):
+    return textwrap.dedent(job(name).split("        run: |\n", 1)[1])
+
+
+GATES = {"mac": "mac-tests", "ios": "ios-tests", "server": "server-checks"}
+
+
+class WorkflowTest(unittest.TestCase):
+    def bash(self, name, **env):
+        with tempfile.NamedTemporaryFile() as output:
+            result = subprocess.run(["bash", "-c", script(name)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": output.name, "GITHUB_RUN_ATTEMPT": "1", **env})
+        return result.returncode == 0
+
+    def test_required_names_are_exact_unique_and_always_evaluated(self):
+        for suite, gate in GATES.items():
+            name = plan.REQUIRED_JOBS[suite]
+            self.assertEqual(len(re.findall(rf'(?m)^    name: "?{re.escape(name)}"?$', CI)), 1, name)
+            text = job(gate)
+            self.assertIn(f'    name: "{name}"\n    if: always()\n    needs: [plan, {suite}-suite]\n    runs-on: ubuntu-24.04\n', text)
+            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ needs.{suite}-suite.result }}}}",
+                          "PLAN_RESULT: ${{ needs.plan.result }}", "permissions: {}"):
+                self.assertIn(value, text)
+            self.assertEqual(script(gate), script("mac-tests"))
+
+    def test_names_match_the_planner(self):
+        names = set(re.findall(r'(?m)^    name: "?(.+?)"?$', CI))
+        self.assertEqual(names, {*plan.GATE_JOBS, *plan.SUITE_JOBS.values(), plan.SIGNING_JOB,
+                                 plan.EVIDENCE_JOB + "${{ needs.plan.outputs.evidence }}"})
+        self.assertLessEqual(len(plan.EVIDENCE_JOB) + 64, 100)
+
+    def test_required_check_accepts_only_the_planned_result(self):
+        accepted = {("success", "run", "success", event, run) for event in ("pull_request", "merge_group", "push") for run in ("", "12")}
+        accepted |= {("success", "skip", "skipped", event, run) for event in ("pull_request", "merge_group") for run in ("", "12")}
+        accepted.add(("success", "reuse", "skipped", "merge_group", "12"))
+        results = ("success", "failure", "cancelled", "skipped", "")
+        for case in itertools.product(results, ("run", "skip", "reuse", "", "RUN"), results, ("pull_request", "merge_group", "push"), ("", "12")):
+            # A failed plan fails whatever else happened; one combination of the rest is enough.
+            if case[0] != "success" and case[1:] != ("skip", "skipped", "merge_group", "12"):
+                continue
+            with self.subTest(case):
+                passed = self.bash("mac-tests", PLAN_RESULT=case[0], DECISION=case[1], SUITE_RESULT=case[2],
+                                   GITHUB_EVENT_NAME=case[3], REUSED_RUN=case[4])
+                self.assertEqual(passed, case in accepted)
+
+    def test_suites_run_only_when_planned_and_on_the_planned_design_kit(self):
+        for suite in SUITES:
+            self.assertIn(f"    needs: [plan]\n    if: needs.plan.outputs.{suite} == 'run'", job(f"{suite}-suite"))
+        for suite in ("mac", "ios"):
+            self.assertIn("&& needs.plan.outputs.design_kit != ''\n", job(f"{suite}-suite"))
+            self.assertIn("repository: hardimpactdev/design-kit\n          ref: ${{ needs.plan.outputs.design_kit }}\n", job(f"{suite}-suite"))
+
+    def test_verdict_requires_all_three_checks(self):
+        self.assertIn("    if: always()\n    needs: [mac-tests, ios-tests, server-checks]\n", job("checks-verdict"))
+        for results in itertools.product(("success", "failure", "skipped", "cancelled"), repeat=3):
+            passed = self.bash("checks-verdict", **dict(zip(("MAC_RESULT", "IOS_RESULT", "SERVER_RESULT"), results)))
+            self.assertEqual(passed, results == ("success",) * 3, results)
+
+    def test_required_checks_keep_same_attempt_signing_on_canonical_main_only(self):
+        def passes(**changes):
+            env = {"VERDICT_RESULT": "success", "VERDICT_ATTEMPT": "1", "APPLE_SIGNING_RESULT": "success", "MACOS_ATTEMPT": "1",
+                   "IOS_ATTEMPT": "1", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": REPO}
+            return self.bash("required-checks", **{**env, **changes})
+
+        self.assertTrue(passes())
+        for change in ({"VERDICT_RESULT": "failure"}, {"VERDICT_ATTEMPT": "2"}, {"MACOS_ATTEMPT": "2"}, {"IOS_ATTEMPT": ""},
+                       {"APPLE_SIGNING_RESULT": "skipped"}, {"APPLE_SIGNING_RESULT": "failure"},
+                       {"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REPOSITORY": "someone/operator"}):
+            self.assertFalse(passes(**change), change)
+        self.assertTrue(passes(GITHUB_EVENT_NAME="merge_group", APPLE_SIGNING_RESULT="skipped", MACOS_ATTEMPT="", IOS_ATTEMPT=""))
+        self.assertIn("""    needs: [checks-verdict]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && github.repository == 'hardimpactdev/operator'
+      && needs.checks-verdict.result == 'success'
+""", job("apple-signing-inputs"))
+
+    def test_only_signing_can_write_and_nothing_uses_secrets(self):
+        writers = [name for name in re.findall(r"(?m)^  ([a-z-]+):$", CI.split("\njobs:\n")[1]) if ": write" in job(name)]
+        self.assertEqual(writers, ["apple-signing-inputs"])
+        self.assertNotIn("secrets", CI)
+        self.assertNotIn("pull_request_target", CI)
+        self.assertEqual(CI.count("github.token"), 1)
+        self.assertIn("GH_TOKEN: ${{ github.event_name == 'merge_group' && github.token || '' }}", job("plan"))
+        self.assertEqual(CI.count("uses: actions/checkout@"), CI.count("persist-credentials: false"))
+
+
+class TaskCheckTest(unittest.TestCase):
+    tracked = [path for path in affected.git(ROOT, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0") if path]
+
+    def names(self, system, paths, uncertain=False):
+        selection = everything("no base") if uncertain else select(paths)
+        checks = task_check.plan_checks(selection, [*self.tracked, *paths], system, "/scratch")
+        return [check.name for check in checks if not check.not_here], [check.name for check in checks if check.not_here]
+
+    def test_linux_runs_web_and_workflow_checks_and_names_the_rest(self):
+        run, skipped = self.names("Linux", ["server/web/app/Models/User.php", "server/web/tests/Unit/ExampleTest.php"])
+        self.assertEqual(run, ["Web: PHP format (Pint)", "Web: PHP analysis (PHPStan)", "Web: TypeScript, lint and format (vp check)",
+                               "Web: changed Pest tests (1 files)"])
+        self.assertEqual(skipped, ["Web: full Pest suite"])
+        run, skipped = self.names("Linux", ["mac/app/App/MacDemo.swift", "ios/App/Info.plist"])
+        self.assertEqual((run, skipped), ([], ["Mac Swift and project checks", "iOS Swift and project checks"]))
+        run, skipped = self.names("Linux", [".github/workflows/ci.yml", "mac/app/App/MacDemo.swift"])
+        self.assertEqual(run[:2], ["Workflows (actionlint)", "CI planner and task check tests"])
+        self.assertIn("Web: PHP analysis (PHPStan)", run)
+        self.assertIn("Mac Swift and project checks", skipped)
+        run, skipped = self.names("Linux", ["server/engine/check.py"])
+        self.assertEqual((run, skipped), (["Python syntax (1 files)"], ["Engine and Docker tests"]))
+
+    def test_darwin_runs_swift_and_project_checks_and_names_the_rest(self):
+        run, skipped = self.names("Darwin", ["mac/app/Core/Sources/OperatorCore/Settings/Settings.swift", "server/web/a.php"])
+        self.assertEqual(run, ["Mac: Swift syntax (1 files)", "Mac: project files and property lists",
+                               "Mac: OperatorKit compiles (app logic, no app build)"])
+        self.assertEqual(skipped, ["Server checks", "Mac tests, helpers and app build"])
+        run, _ = self.names("Darwin", ["ios/project.yml", "ios/Shared/VoiceMotion.swift"])
+        self.assertEqual(run, ["Mac: Swift syntax (1 files)", "Mac: project files and property lists", "iOS: Swift syntax (1 files)",
+                               "iOS: project files and property lists", "iOS: XcodeGen spec", "iOS: recording extension types",
+                               "iOS: keyboard types"])
+
+    def test_nothing_affected_runs_nothing_and_a_missing_base_everything(self):
+        self.assertEqual(self.names("Linux", ["README.md"]), ([], []))
+        for system, check in (("Linux", "Web: PHP analysis (PHPStan)"), ("Darwin", "iOS: keyboard types")):
+            self.assertIn(check, self.names(system, [], uncertain=True)[0])
+
+    def test_no_check_builds_an_app_starts_a_simulator_or_installs(self):
+        for system in ("Linux", "Darwin"):
+            for check in task_check.plan_checks(everything("no base"), self.tracked, system, "/scratch"):
+                self.assertNotRegex(" ".join(check.command[:4]), r"xcodebuild|simctl|install|brew|swift test", check.name)
+
+    def test_type_checks_use_the_sources_of_the_xcode_targets(self):
+        checks = {check.name: check.command for check in task_check.ios_type_checks(self.tracked)}
+        keyboard, recording = checks["iOS: keyboard types"], checks["iOS: recording extension types"]
+        self.assertIn("ios/Keyboard/KeyboardView.swift", keyboard)
+        self.assertIn("ios/Harness/HarnessApp.swift", keyboard)
+        self.assertNotIn("ios/Shared/RecordingAttributes.swift", keyboard)
+        self.assertIn("ios/Shared/RecordingAttributes.swift", recording)
+        for path in (*keyboard, *recording):
+            if path.startswith("ios/"):
+                self.assertTrue((ROOT / path).exists(), path)
+
+    def entry(self, system, changes, missing=(), failing=(), base=None):
+        """Runs scripts/task-check.sh in a scratch checkout, with only stubbed platform tools on PATH."""
+        repository = Repository(self)
+        first = repository.commit({
+            **{path: (ROOT / path).read_text() for path in ("scripts/task-check.sh", "scripts/ci/affected.py", "scripts/ci/task_check.py")},
+            "scripts/ci/test_ci.py": "", ".gitignore": "bin/\nlog\nserver/web/vendor/\nserver/web/node_modules/\nserver/web/resources/js/actions/\n",
+            "mac/app/Core/A.swift": "", "mac/app/Operator.xcodeproj/project.pbxproj": "", "ios/App/A.swift": "",
+            "ios/Operator.xcodeproj/project.pbxproj": ""})
+        repository.git("update-ref", "refs/remotes/origin/main", first)
+        repository.commit(changes)
+        tools = repository.root / "bin"
+        tools.mkdir()
+        for tool in ("bash", "git", "xargs", "getconf", "dirname"):
+            (tools / tool).symlink_to(shutil.which(tool))
+        (tools / "python3").symlink_to(sys.executable)
+        stubs = {tool: f'echo "{tool} $*" >> "{repository.root}/log"; exit {int(tool in failing)}'
+                 for tool in ("xcrun", "swift", "plutil", "xcodegen", "actionlint", "composer", "php", "node", "xcodebuild") if tool not in missing}
+        stubs["uname"] = f"echo {system}"
+        for tool, body in stubs.items():
+            (tools / tool).write_text(f"#!{shutil.which('bash')}\n{body}\n")
+            (tools / tool).chmod(0o755)
+        for path in ("vendor/autoload.php", "node_modules/.bin/vp", "resources/js/actions/a.ts"):
+            target = repository.root / "server/web" / path
+            target.parent.mkdir(parents=True)
+            target.write_text(f'#!{shutil.which("bash")}\necho "vp $*" >> "{repository.root}/log"\n')
+            target.chmod(0o755)
+        environment = {**GIT_ENV, "PATH": str(tools), **({"TASK_CHECK_BASE": base} if base else {})}
+        environment.pop("TASK_CHECK_BASE", None) if not base else None
+        result = subprocess.run(["bash", "scripts/task-check.sh"], cwd=repository.root, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        log = repository.root / "log"
+        self.assertEqual(repository.git("status", "--porcelain"), "")
+        return result.returncode, result.stdout.decode(), log.read_text() if log.exists() else ""
+
+    def test_entry_dispatches_a_mixed_change_on_darwin(self):
+        code, out, log = self.entry("Darwin", {"mac/app/Core/A.swift": "x", "ios/App/A.swift": "x", "server/web/a.php": "x"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("xcrun swiftc -parse mac/app/Core/A.swift", log)
+        self.assertIn("xcrun swiftc -parse ios/App/A.swift", log)
+        self.assertIn("swift build --package-path mac/app/Core --scratch-path", log)
+        self.assertEqual(log.count("plutil -lint"), 2)
+        self.assertNotRegex(log, "composer|php|vp|xcodebuild")
+        self.assertRegex(out, "N/A +Server checks")
+
+    def test_entry_dispatches_a_mixed_change_on_linux(self):
+        code, out, log = self.entry("Linux", {"mac/app/Core/A.swift": "x", "server/web/a.php": "x"})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(log.splitlines(), ["composer --no-interaction lint:check", "composer --no-interaction analyse -- --no-progress", "vp check"])
+        self.assertRegex(out, "N/A +Mac Swift and project checks")
+
+    def test_entry_fails_for_failed_checks_and_missing_tools(self):
+        code, out, _ = self.entry("Darwin", {"ios/App/A.swift": "x"}, failing=("xcrun",))
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"FAIL .*iOS: Swift syntax[\s\S]*PASS .*iOS: project files")
+        code, out, _ = self.entry("Darwin", {"ios/App/A.swift": "x"}, missing=("xcrun",))
+        self.assertEqual(code, 1)
+        self.assertIn("missing required tool: xcrun", out)
+        code, out, _ = self.entry("Linux", {".github/workflows/ci.yml": "x"}, missing=("actionlint",))
+        self.assertEqual(code, 1)
+        self.assertIn("missing required tool: actionlint", out)
+
+    def test_entry_base(self):
+        code, out, _ = self.entry("Linux", {"README.md": "x"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("affect no suite", out)
+        code, out, _ = self.entry("Linux", {"README.md": "x"}, base="missing-branch")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Checking everything: no merge base with 'missing-branch'", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
