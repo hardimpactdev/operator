@@ -183,7 +183,8 @@ final class DictationLifecycleTests: XCTestCase {
     /// stops: a stop before that is given up after 3 s, and the app uploads instead.
     private func next(_ controller: KeyboardViewController) async throws {
         try newRequest()
-        Shared.commit()
+        // Without a live heartbeat the mic opens the app instead of posting Start.
+        try await until("session heartbeat") { Shared.commit(); return Shared.sessionAlive }
         controller.model.refresh()
         controller.model.micTapped() // actual Signal.start and app observer, no fake app
         try await until("next capture started") { self.app.state == .recording }

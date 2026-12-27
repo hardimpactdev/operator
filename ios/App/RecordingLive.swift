@@ -322,7 +322,10 @@ enum RecordingLive {
     }
 
     private static func start(elapsed: TimeInterval, paused: Bool, state: RecordingAttributes.ContentState, now: TimeInterval) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // A bundle without the key (the dictation test host) is always refused, by a synchronous
+        // call that can hold the main thread for seconds after quick starts. The app has the key.
+        guard Bundle.main.object(forInfoDictionaryKey: "NSSupportsLiveActivities") as? Bool == true,
+              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         lastPush = now
         lastPaused = paused
         holdUntil = now + controlHold
