@@ -487,9 +487,12 @@ class WorkflowTest(unittest.TestCase):
             name = plan.REQUIRED_JOBS[suite]
             self.assertEqual(len(re.findall(rf'(?m)^    name: "?{re.escape(name)}"?$', CI)), 1, name)
             text = job(gate)
-            jobs = f"{suite}-suite, mac-session" if suite == "mac" else f"{suite}-suite"
+            jobs, result = f"{suite}-suite", f"needs.{suite}-suite.result"
+            if suite == "mac":  # Two jobs; test_mac_check_requires_both_mac_jobs evaluates this expression.
+                jobs, session = "mac-suite, mac-session", "needs.mac-session.result"
+                result = f"{result} == {session} && {result} || format('{{0}}, session checks {{1}}', {result}, {session})"
             self.assertIn(f'    name: "{name}"\n    if: always()\n    needs: [plan, {jobs}]\n    runs-on: ubuntu-24.04\n', text)
-            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ needs.{suite}-suite.result ",
+            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ {result} }}}}\n",
                           "PLAN_RESULT: ${{ needs.plan.result }}", "permissions: {}"):
                 self.assertIn(value, text)
             self.assertEqual(script(gate), script("mac-tests"))
