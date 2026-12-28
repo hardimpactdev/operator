@@ -13,6 +13,7 @@ use Keyring\Facades\Keyring;
 use Keyring\Risk\RiskLocks;
 use Keyring\Sessions\Sessions;
 use Keyring\Support\Throttle;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * The platform's operator: creates the user (or gives an existing one a new password and signs them
@@ -35,7 +36,7 @@ class AdminUser extends Command
             return self::FAILURE;
         }
 
-        $password = Str::password(24);
+        $password = $this->newPassword();
         $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first() ?? new User(['name' => $this->option('name')]);
         $created = ! $user->exists;
         $user->forceFill([
@@ -53,8 +54,14 @@ class AdminUser extends Command
         }
 
         $this->line($created ? "Created {$email}." : "New password for {$email}. Their sessions are signed out.");
-        $this->line($password);
+        // Raw: the console reads `<…>` and `\<` as markup, and would print another password than it saved.
+        $this->output->writeln($password, OutputInterface::OUTPUT_RAW);
 
         return self::SUCCESS;
+    }
+
+    protected function newPassword(): string
+    {
+        return Str::password(24);
     }
 }

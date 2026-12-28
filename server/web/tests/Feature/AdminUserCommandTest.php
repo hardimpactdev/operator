@@ -1,6 +1,8 @@
 <?php
 
+use App\Console\Commands\AdminUser;
 use App\Models\User;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -47,9 +49,30 @@ it('signs the operator out everywhere, and the printed password works', function
     $this->get('/dashboard')->assertRedirect(route('login'));
 
     $this->post('/login', ['email' => 'sam@example.com', 'password' => $password])->assertRedirect('/dashboard');
+    // A refused login goes back to the last page, which is the dashboard too.
+    $this->assertAuthenticatedAs($user);
     Http::fake(['*' => Http::failedConnection()]);
     $this->get('/server')->assertOk();
 });
+
+it('prints the password exactly as it saved it', function (string $password) {
+    $command = new #[Signature('app:user {email} {--name=Admin}')] class extends AdminUser
+    {
+        public string $next = '';
+
+        protected function newPassword(): string
+        {
+            return $this->next;
+        }
+    };
+    $command->next = $password;
+    Artisan::registerCommand($command);
+
+    Artisan::call('app:user', ['email' => 'sam@example.com']);
+
+    expect(explode("\n", rtrim(Artisan::output(), "\n")))->toBe(['Created sam@example.com.', $password])
+        ->and(Hash::check($password, User::query()->sole()->password))->toBeTrue();
+})->with(['escaped bracket' => 'sWilgZ|we8o)[v5A.Cgj\\<mG', 'tag' => 'a<info>b</info>c<fg=red>d</>1', 'trailing backslash' => 'abcdefghij1234567890<>\\']);
 
 it('leaves a second factor in place', function () {
     $user = User::factory()->create(['email' => 'sam@example.com']);
