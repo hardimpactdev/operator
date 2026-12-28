@@ -188,8 +188,10 @@ def swift_checks(part: str, sources, scratch: str) -> list:
     if not sources:
         return []
     # One file per compiler: swiftc refuses two files with the same name. xargs exits nonzero if one fails.
+    # mac/app builds in Swift 6 mode, which adds bare /regex/ literals; the other projects build in Swift 5 mode.
     script = ('list=$1; shift; printf "%s\\0" "$@" > "$list"; '
-              'xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN)" xcrun swiftc -parse < "$list"')
+              'xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN)" bash -c \'mode=5; [[ $1 != mac/app/* ]] || mode=6; '
+              'exec xcrun swiftc -parse -swift-version "$mode" "$1"\' bash < "$list"')
     return [Check(f"{part}: Swift syntax ({len(sources)} files)",
                   ("bash", "-c", script, "bash", f"{scratch}/{part}.files", *sources), tools=("xcrun",))]
 

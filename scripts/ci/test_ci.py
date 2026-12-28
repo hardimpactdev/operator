@@ -852,8 +852,8 @@ class TaskCheckTest(unittest.TestCase):
     def test_entry_dispatches_a_mixed_change_on_darwin(self):
         code, out, log = self.entry("Darwin", {"mac/app/Core/A.swift": "x", "ios/App/A.swift": "x", "server/web/a.php": "x"})
         self.assertEqual(code, 0, out)
-        self.assertIn("xcrun swiftc -parse mac/app/Core/A.swift", log)
-        self.assertIn("xcrun swiftc -parse ios/App/A.swift", log)
+        self.assertIn("xcrun swiftc -parse -swift-version 6 mac/app/Core/A.swift", log)
+        self.assertIn("xcrun swiftc -parse -swift-version 5 ios/App/A.swift", log)
         self.assertIn("swift build --package-path mac/app/Core --scratch-path", log)
         self.assertEqual(log.count("plutil -lint"), 2)
         self.assertNotRegex(log, "composer|php|vp|xcodebuild")
