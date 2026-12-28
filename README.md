@@ -13,6 +13,8 @@ CI runs only the suites a change affects ([`scripts/ci/affected.py`](scripts/ci/
 merge queue reuses a pull request's results only for identical inputs
 ([`scripts/ci/plan.py`](scripts/ci/plan.py)). Every push to main runs all suites. Before you hand off a
 branch, run `scripts/task-check.sh` on Linux or macOS: a fast check of what your commits affect.
+When the repository variable `ORBIT_STUDIO_CI_ENABLED` is `true`, trusted Mac and iOS suites run on the
+self-hosted `orbit-studio` Mac; all other runs stay on GitHub-hosted runners.
 
 The source code is licensed under the [MIT License](LICENSE). Product names, logos and app icons
 are not: they remain all rights reserved (see [NOTICE](NOTICE)). Third-party components keep their

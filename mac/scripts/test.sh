@@ -14,7 +14,7 @@ case $part in all|helpers|tauri) ;; *) echo "usage: test.sh [all|helpers|tauri]"
 
 tauri_tests() {
   # The retained Tauri shell, including voice commands.
-  cargo test --target-dir "$PWD/build/tauri-target" --manifest-path src-tauri/Cargo.toml
+  cargo test --target-dir "${OPERATOR_TAURI_TARGET:-$PWD/build/tauri-target}" --manifest-path src-tauri/Cargo.toml
 
   # The committed third-party notices match the dependencies (needs the Swift packages fetched).
   if [[ -d whisper/.deps/mlx-swift && -d build/helper-whisper/checkouts/swift-numerics ]]; then

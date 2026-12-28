@@ -13,6 +13,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The Mac and iOS suites run on the self-hosted label `orbit-studio` when the repository variable
+# ORBIT_STUDIO_CI_ENABLED is 'true' and the run is trusted, otherwise on GitHub-hosted `xcode-27`.
+# Trusted: pull requests from this repository by an owner, member or collaborator, nckrtl (18613261) or
+# the Orbit app (331678173); main pushes by nckrtl or the merge queue (118344674); queue entries by
+# nckrtl or the Orbit app. Both jobs have the same expression; scripts/ci/test_ci.py checks it.
+
 jobs:
   # Decides which suites run, from the changed paths (scripts/ci/affected.py). In the merge queue it
   # also looks for a pull request run that tested the identical inputs (scripts/ci/plan.py).
@@ -53,9 +59,25 @@ jobs:
     name: Mac suite
     needs: [plan]
     if: needs.plan.outputs.mac == 'run' && needs.plan.outputs.design_kit != ''
-    runs-on: xcode-27
+    runs-on: >-
+      ${{
+      vars.ORBIT_STUDIO_CI_ENABLED == 'true'
+      && github.repository == 'hardimpactdev/operator'
+      && ((github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.pull_request.author_association == 'OWNER'
+      || github.event.pull_request.author_association == 'MEMBER'
+      || github.event.pull_request.author_association == 'COLLABORATOR'
+      || github.event.pull_request.user.id == 18613261
+      || github.event.pull_request.user.id == 331678173))
+      || (github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && (github.actor_id == '18613261' || github.actor_id == '118344674'))
+      || (github.event_name == 'merge_group'
+      && (github.actor_id == '18613261' || github.actor_id == '331678173')))
+      && 'orbit-studio' || 'xcode-27'
+      }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       OPERATOR_DESIGNKIT_PATH: ${{ github.workspace }}/design-kit
     defaults:
       run:
@@ -75,11 +97,22 @@ jobs:
           path: design-kit
           persist-credentials: false
 
+      - name: Prepare the runner
+        run: bash ../scripts/ci/prepare-runner.sh /Applications/Xcode_27.2.app/Contents/Developer
+
       - name: Install xcodegen
-        run: brew install xcodegen
+        run: command -v xcodegen || brew install xcodegen
 
       - name: Check the Metal compiler for DesignKit
         run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Cache Cargo
+        if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: operator/mac/src-tauri -> ../build/tauri-target
+          # Nothing can read a cache of a queue branch after the merge.
+          save-if: ${{ github.event_name != 'merge_group' }}
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -90,13 +123,39 @@ jobs:
       - name: Run macOS tests
         run: bash scripts/test-ci.sh
 
+      - name: Clean up the self-hosted runner
+        if: always() && runner.environment == 'self-hosted'
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [[ -s operator-ci/simulator ]]; then
+            xcrun simctl shutdown "$(cat operator-ci/simulator)" 2>/dev/null || true
+            xcrun simctl delete "$(cat operator-ci/simulator)" 2>/dev/null || true
+          fi
+          rm -rf operator-ci
+
   ios-suite:
     name: iOS suite
     needs: [plan]
     if: needs.plan.outputs.ios == 'run' && needs.plan.outputs.design_kit != ''
-    runs-on: xcode-27
+    runs-on: >-
+      ${{
+      vars.ORBIT_STUDIO_CI_ENABLED == 'true'
+      && github.repository == 'hardimpactdev/operator'
+      && ((github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.pull_request.author_association == 'OWNER'
+      || github.event.pull_request.author_association == 'MEMBER'
+      || github.event.pull_request.author_association == 'COLLABORATOR'
+      || github.event.pull_request.user.id == 18613261
+      || github.event.pull_request.user.id == 331678173))
+      || (github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && (github.actor_id == '18613261' || github.actor_id == '118344674'))
+      || (github.event_name == 'merge_group'
+      && (github.actor_id == '18613261' || github.actor_id == '331678173')))
+      && 'orbit-studio' || 'xcode-27'
+      }}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       OPERATOR_DESIGNKIT_PATH: ${{ github.workspace }}/design-kit
     defaults:
       run:
@@ -116,14 +175,29 @@ jobs:
           path: design-kit
           persist-credentials: false
 
+      - name: Prepare the runner
+        run: bash ../scripts/ci/prepare-runner.sh /Applications/Xcode_27.2.app/Contents/Developer
+
       - name: Install tools
-        run: brew install xcodegen ripgrep
+        run: |
+          command -v xcodegen || brew install xcodegen
+          command -v rg || brew install ripgrep
 
       - name: Check the Metal compiler for DesignKit
         run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
 
       - name: Run iOS tests
         run: bash scripts/test-ci.sh
+
+      - name: Clean up the self-hosted runner
+        if: always() && runner.environment == 'self-hosted'
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [[ -s operator-ci/simulator ]]; then
+            xcrun simctl shutdown "$(cat operator-ci/simulator)" 2>/dev/null || true
+            xcrun simctl delete "$(cat operator-ci/simulator)" 2>/dev/null || true
+          fi
+          rm -rf operator-ci
 
   server-suite:
     name: Server suite
