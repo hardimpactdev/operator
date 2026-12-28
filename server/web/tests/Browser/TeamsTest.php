@@ -31,16 +31,40 @@ it('signs up from an invitation link into the team', function () {
         'email' => 'tim@example.com', 'role' => TeamRole::Member, 'invited_by' => $owner->id, 'expires_at' => now()->addDays(7),
     ]);
 
-    visit("/invitations/{$invitation->code}")
+    visit($invitation->emailedUrl())
         ->assertSee('Join Acme on Operator')
         ->assertSee('Sam Rivera invited you as member.')
         ->type('name', 'Tim Bakker')
         ->type('password', 'a-long-password-1')
         ->type('password_confirmation', 'a-long-password-1')
         ->click('[data-test="join-team"]')
+        ->assertPathIs('/login')
+        ->assertSee('Log in to start in Acme.')
+        ->type('email', 'tim@example.com')
+        ->type('password', 'a-long-password-1')
+        ->click('[data-test="login-button"]')
         ->assertPathIs('/dashboard')
         ->assertSee('Acme')
         ->assertNoJavaScriptErrors();
+});
+
+it('asks for a verified address first when signing up from the copied link', function () {
+    $owner = User::factory()->create();
+    $team = app(CreateTeam::class)->handle($owner, 'Acme');
+    $invitation = $team->invitations()->create([
+        'email' => 'tim@example.com', 'role' => TeamRole::Member, 'invited_by' => $owner->id, 'expires_at' => now()->addDays(7),
+    ]);
+
+    visit("/invitations/{$invitation->code}")
+        ->assertSee('We email you a link to verify your address first.')
+        ->type('name', 'Tim Bakker')
+        ->type('password', 'a-long-password-1')
+        ->type('password_confirmation', 'a-long-password-1')
+        ->click('[data-test="join-team"]')
+        ->assertPathIs('/login')
+        ->assertSee('emailed that address with what to do next')
+        ->assertNoJavaScriptErrors();
+    expect(User::where('email', 'tim@example.com')->sole()->hasVerifiedEmail())->toBeFalse();
 });
 
 it('lets the owner invite members to their personal team', function () {

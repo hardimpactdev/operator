@@ -26,7 +26,7 @@ class ApproveDevice
                 ->latest('id')->first();
 
             $active = $device !== null && ! $device->trashed();
-            if (! $active && $user->devices()->count() >= Device::LIMIT) {
+            if (! $active && $user->pairedDevices()->count() >= Device::LIMIT) {
                 throw ValidationException::withMessages(['device' => 'You have '.Device::LIMIT.' devices. Sign one out first.']);
             }
 

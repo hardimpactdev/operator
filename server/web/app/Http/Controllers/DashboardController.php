@@ -29,7 +29,7 @@ class DashboardController extends Controller
                 'role' => $user->teamRole($team)?->label(),
             ],
             'stats' => [
-                'devices' => $user->devices()->count(),
+                'devices' => $user->pairedDevices()->count(),
                 'transcripts' => (clone $transcripts)->count(),
             ],
             'transcripts' => $transcripts
@@ -37,7 +37,7 @@ class DashboardController extends Controller
                     'audio_seconds', 'transcription_seconds', 'word_count', 'recorded_at'])
                 ->orderByDesc('recorded_at')->orderByDesc('id')->limit(10)->get()
                 ->map(fn (Transcript $transcript): array => $transcript->summary())->values(),
-            'devices' => $user->devices()->with('team')
+            'devices' => $user->pairedDevices()->with('team')
                 ->orderByDesc('last_used_at')->orderByDesc('id')->limit(10)->get()
                 ->map(fn (Device $device): array => $device->toSummary())->values(),
             'now' => time(),

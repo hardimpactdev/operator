@@ -12,16 +12,14 @@
     ],
     "license": "MIT",
     "require": {
-        "php": "^8.4",
+        "php": "^8.5",
         "inertiajs/inertia-laravel": "^3.1.1",
-        "laravel/fortify": "^1.30",
-        "laravel/framework": "^13.0",
-        "laravel/passkeys": "^0.2",
+        "keyring/keyring": "0.8.2",
+        "laravel/framework": "^13.46",
         "laravel/tinker": "^3.0",
-        "nckrtl/launch-laravel": "^0.3",
+        "nckrtl/launch-laravel": "^0.4",
         "spatie/laravel-csp": "^3.23",
-        "spatie/laravel-data": "^4.14",
-        "wnx/laravel-tfa-confirmation": "^1.0"
+        "spatie/laravel-data": "^4.14"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
@@ -69,6 +67,7 @@
         "rector": "vendor/bin/rector",
         "lint:check": "vendor/bin/pint --test",
         "test:full": "@php vendor/bin/pest",
+        "test:js": "vp test run",
         "test:browser": [
             "bun run build",
             "@php vendor/bin/pest tests/Browser"
@@ -77,6 +76,7 @@
             "@lint:check",
             "@analyse",
             "vp check",
+            "@test:js",
             "@test:full"
         ],
         "audit:php": "@composer audit --locked --no-interaction",

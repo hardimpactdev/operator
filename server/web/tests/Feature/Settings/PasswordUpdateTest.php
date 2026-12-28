@@ -5,38 +5,32 @@ declare(strict_types=1);
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 
-test('password can be updated', function () {
-    $user = User::factory()->create();
+const NEW_PASSWORD = 'seven purple kettles hum';
 
-    $response = $this
-        ->actingAs($user)
-        ->from('/settings/password')
-        ->put('/settings/password', [
-            'current_password' => 'password',
-            'password' => 'new-password',
-            'password_confirmation' => 'new-password',
-        ]);
+/** @return array<string, string> */
+function passwordForm(string $current = 'password'): array
+{
+    return ['current_password' => $current, 'password' => NEW_PASSWORD, 'password_confirmation' => NEW_PASSWORD];
+}
 
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect('/settings/password');
-
-    $this->assertTrue(Hash::check('new-password', $user->refresh()->password));
+it('has the password form on the security page', function (): void {
+    $this->actingAs(User::factory()->create())->get('/settings/password')->assertRedirect('/settings/security');
 });
 
-test('correct password must be provided to update password', function () {
+it('changes the password', function (): void {
     $user = User::factory()->create();
 
-    $response = $this
-        ->actingAs($user)
-        ->from('/settings/password')
-        ->put('/settings/password', [
-            'current_password' => 'wrong-password',
-            'password' => 'new-password',
-            'password_confirmation' => 'new-password',
-        ]);
+    $this->actingAs($user)->freshAt(now())->putJson('/user/password', passwordForm())->assertOk()->assertJson(['status' => 'password-updated']);
 
-    $response
-        ->assertSessionHasErrors('current_password')
-        ->assertRedirect('/settings/password');
+    expect(Hash::check(NEW_PASSWORD, $user->fresh()->password))->toBeTrue();
+    $this->assertAuthenticated();
+});
+
+it('changes nothing without a confirmation or with the wrong password', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->putJson('/user/password', passwordForm())->assertStatus(423);
+    $this->freshAt(now())->putJson('/user/password', passwordForm('wrong-password'))->assertJsonValidationErrors('current_password');
+
+    expect(Hash::check('password', $user->fresh()->password))->toBeTrue();
 });

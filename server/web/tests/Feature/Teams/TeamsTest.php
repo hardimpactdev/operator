@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Notifications\Teams\TeamInvitation as TeamInvitationMail;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -29,6 +30,25 @@ function joinTeam(Team $team, User $user, TeamRole $role = TeamRole::Member): Us
 function invite(Team $team, User $by, string $email, TeamRole $role = TeamRole::Member): TeamInvitation
 {
     return $team->invitations()->create(['email' => $email, 'role' => $role, 'invited_by' => $by->id, 'expires_at' => now()->addDays(7)]);
+}
+
+/** The proof in the link of the invitation's email, read from the mail itself. */
+function emailedProof(TeamInvitation $invitation): string
+{
+    $link = (new TeamInvitationMail($invitation))->toMail(new stdClass)->actionUrl;
+    parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
+
+    return $query['proof'];
+}
+
+/** @return array<string, string> */
+function invitedSignUp(TeamInvitation|string $invitation, string $email = 'tim@example.com', ?string $proof = null): array
+{
+    return [
+        'name' => 'Tim', 'email' => $email, 'password' => 'a-long-password-1', 'password_confirmation' => 'a-long-password-1',
+        'invitation' => $invitation instanceof TeamInvitation ? $invitation->code : $invitation,
+        ...($proof === null ? [] : ['invitation_proof' => $proof]),
+    ];
 }
 
 it('gives a new account its own personal team', function () {
@@ -108,7 +128,8 @@ it('sends, resends and cancels invitations', function () {
         ->assertRedirect('/settings/team');
     $invitation = TeamInvitation::where('email', 'tim@example.com')->firstOrFail();
     expect($invitation->expires_at->isFuture())->toBeTrue();
-    Notification::assertSentOnDemand(TeamInvitationMail::class);
+    Notification::assertSentOnDemand(TeamInvitationMail::class, fn (TeamInvitationMail $mail, array $channels, object $to): bool => $to->routes['mail'] === 'tim@example.com'
+        && $mail->toMail($to)->actionUrl === $invitation->emailedUrl());
 
     $this->actingAs($owner)->post('/settings/team/invitations', ['email' => 'tim@example.com', 'role' => 'member'])
         ->assertSessionHasErrors('email');
@@ -131,19 +152,17 @@ it('does not let members invite', function () {
     $this->actingAs($member)->post('/settings/team/invitations', ['email' => 'tim@example.com', 'role' => 'member'])->assertForbidden();
 });
 
-it('signs up from an invitation into the team, with the email verified', function () {
+it('signs up from the emailed invitation into the team, with the email verified', function () {
     $owner = User::factory()->create();
     $team = teamWith($owner);
     $invitation = invite($team, $owner, 'tim@example.com', TeamRole::Admin);
 
-    $this->get("/invitations/{$invitation->code}")->assertSuccessful()
+    $proof = emailedProof($invitation);
+    $this->get($invitation->emailedUrl())->assertSuccessful()->assertHeader('Referrer-Policy', 'same-origin')
         ->assertInertia(fn (Assert $page) => $page->component('invitations/show')
-            ->where('invitation.team', 'Acme')->where('invitation.valid', true)->where('signedInAs', null));
+            ->where('invitation.team', 'Acme')->where('invitation.valid', true)->where('signedInAs', null)->where('proof', $proof));
 
-    $this->post('/register', [
-        'name' => 'Tim', 'email' => 'tim@example.com', 'password' => 'a-long-password-1',
-        'password_confirmation' => 'a-long-password-1', 'invitation' => $invitation->code,
-    ])->assertRedirect();
+    $this->post('/register', invitedSignUp($invitation, proof: $proof))->assertRedirect();
 
     $tim = User::where('email', 'tim@example.com')->firstOrFail();
     expect($tim->hasVerifiedEmail())->toBeTrue()
@@ -151,17 +170,91 @@ it('signs up from an invitation into the team, with the email verified', functio
         ->and($tim->teamRole($team))->toBe(TeamRole::Admin)
         ->and($tim->personalTeam())->not->toBeNull()
         ->and($invitation->fresh()->accepted_at)->not->toBeNull();
+
+    // No verification email is needed, so the login page says to log in, and that works at once.
+    $this->assertGuest();
+    $this->get('/login')->assertInertia(fn (Assert $page) => $page->where('flash.joiningTeam', 'Acme'));
+    $this->post('/login', ['email' => 'tim@example.com', 'password' => 'a-long-password-1'])->assertRedirect('/dashboard');
+    $this->assertAuthenticatedAs($tim);
+});
+
+it('does not say at sign-up that an invited address already has an account', function () {
+    Notification::fake();
+    $owner = User::factory()->create();
+    $team = teamWith($owner);
+    $tim = User::factory()->create(['email' => 'tim@example.com']);
+    $invitation = invite($team, $owner, 'tim@example.com');
+
+    $this->post('/register', invitedSignUp($invitation, proof: emailedProof($invitation)))->assertRedirect('/login')->assertSessionHasNoErrors();
+
+    $this->get('/login')->assertInertia(fn (Assert $page) => $page->where('flash.joiningTeam', 'Acme'));
+    expect($tim->belongsToTeam($team))->toBeFalse()
+        ->and($invitation->fresh()->accepted_at)->toBeNull();
+});
+
+it('refuses an invitation that expired, was used or never existed at sign-up', function () {
+    $owner = User::factory()->create();
+    $team = teamWith($owner);
+    $expired = invite($team, $owner, 'tim@example.com');
+    $expired->update(['expires_at' => now()->subMinute()]);
+    $used = invite($team, $owner, 'tim@example.com');
+    $used->update(['accepted_at' => now()]);
+
+    foreach ([$expired, $used] as $invitation) {
+        $this->post('/register', invitedSignUp($invitation, proof: emailedProof($invitation)))->assertSessionHasErrors('email');
+        $this->post('/register', invitedSignUp($invitation))->assertSessionHasErrors('email');
+    }
+    $this->post('/register', invitedSignUp('unknown'))->assertSessionHasErrors('email');
+    expect(User::where('email', 'tim@example.com')->exists())->toBeFalse();
 });
 
 it('refuses an invitation for another email address at sign-up', function () {
     $owner = User::factory()->create();
     $invitation = invite(teamWith($owner), $owner, 'tim@example.com');
 
-    $this->post('/register', [
-        'name' => 'Eve', 'email' => 'eve@example.com', 'password' => 'a-long-password-1',
-        'password_confirmation' => 'a-long-password-1', 'invitation' => $invitation->code,
-    ])->assertSessionHasErrors('email');
+    $this->post('/register', invitedSignUp($invitation, 'eve@example.com', emailedProof($invitation)))->assertSessionHasErrors('email');
+    $this->post('/register', invitedSignUp($invitation, 'eve@example.com'))->assertSessionHasErrors('email');
     expect(User::where('email', 'eve@example.com')->exists())->toBeFalse();
+});
+
+it('gives nothing to someone who signs up with what the team can see', function () {
+    Notification::fake();
+    $owner = User::factory()->create();
+    $team = teamWith($owner);
+    $member = joinTeam($team, User::factory()->create());
+    $invitation = invite($team, $owner, 'tim@example.com', TeamRole::Admin);
+    $proof = emailedProof($invitation);
+
+    // An ordinary member sees the address, the code and a link, and none of it holds the proof.
+    $shown = $this->actingAs($member)->get('/settings/team')->assertSuccessful()->assertDontSee($proof)
+        ->viewData('page')['props']['invitations'][0];
+    expect($shown)->email->toBe('tim@example.com')->code->toBe($invitation->code)->url->not->toContain('proof');
+    $this->actingAs($owner)->get('/settings/team')->assertDontSee($proof);
+    $this->post('/logout');
+    $this->get($shown['url'])->assertDontSee($proof)->assertInertia(fn (Assert $page) => $page->where('proof', null));
+    $this->get($shown['url'].'?proof=guess')->assertInertia(fn (Assert $page) => $page->where('proof', null));
+
+    // The proof of another invitation is no use either.
+    $other = invite($team, $owner, 'other@example.com');
+    $this->post('/register', invitedSignUp($shown['code'], $shown['email'], emailedProof($other)))->assertRedirect('/login')
+        ->assertSessionMissing('joiningTeam');
+
+    $tim = User::where('email', 'tim@example.com')->firstOrFail();
+    expect($tim->hasVerifiedEmail())->toBeFalse()
+        ->and($tim->belongsToTeam($team))->toBeFalse()
+        ->and($tim->currentTeam->is_personal)->toBeTrue()
+        ->and($invitation->fresh()->accepted_at)->toBeNull();
+    Notification::assertSentTo($tim, VerifyEmail::class);
+    $this->post('/login', ['email' => 'tim@example.com', 'password' => 'a-long-password-1'])->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    // Following the link sent to the mailbox proves it. Then the invitation can be accepted.
+    $this->get(Notification::sent($tim, VerifyEmail::class)->sole()->toMail($tim)->actionUrl)->assertRedirect('/login');
+    $this->post('/login', ['email' => 'tim@example.com', 'password' => 'a-long-password-1']);
+    $this->assertAuthenticatedAs($tim);
+    $this->post("/invitations/{$invitation->code}/accept")->assertRedirect('/dashboard');
+    expect($tim->fresh())->current_team_id->toBe($team->id)
+        ->and($tim->fresh()->teamRole($team))->toBe(TeamRole::Admin);
 });
 
 it('lets the invited user accept or decline, and nobody else', function () {

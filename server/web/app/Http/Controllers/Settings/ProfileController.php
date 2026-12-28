@@ -6,65 +6,58 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
-use Illuminate\Foundation\Auth\User as Authenticatable;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
+use Keyring\Changes\EmailChanges;
+use Keyring\Login\SignIn;
 
 class ProfileController extends Controller
 {
     /**
      * Show the user's profile settings page.
      */
-    public function edit(Request $request): Response
+    public function edit(Request $request, EmailChanges $emailChanges): Response
     {
+        /** @var User $user */
+        $user = $request->user();
+        $pending = $emailChanges->pending($user);
+
         return Inertia::render('settings/profile', [
-            'auth' => [
-                'user' => $request->user(),
+            'pendingEmail' => $pending === null ? null : [
+                'email' => $pending->value,
+                'confirmed' => $pending->confirmed_at !== null,
+                'needsCurrentConfirmation' => $pending->needsCurrentConfirmation(),
             ],
-            'mustVerifyEmail' => $request->user() instanceof Authenticatable,
             'status' => $request->session()->get('status'),
         ]);
     }
 
     /**
-     * Update the user's profile information.
+     * Update the user's name. The email address only changes through
+     * Keyring's own routes, once the new address has confirmed.
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()?->fill($request->validated());
-
-        if ($request->user()?->isDirty('email')) {
-            $request->user()->email_verified_at = null;
-        }
-
-        $request->user()?->save();
+        $request->user()?->update($request->safe()->only('name'));
 
         return to_route('settings.profile.edit');
     }
 
     /**
-     * Delete the user's profile.
+     * Delete the user's account. The route's keyring.fresh middleware has
+     * confirmed that it's them, with or without a password.
      */
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request, SignIn $signIn): JsonResponse|RedirectResponse
     {
-        $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
+        // Signing out first keeps the guard from saving the deleted user again.
+        $signIn->out($request)?->delete();
 
-        $user = $request->user();
-
-        Auth::logout();
-
-        if ($user) {
-            $user->delete();
-        }
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return redirect('/');
+        return $request->expectsJson()
+            ? response()->json(['redirect' => url('/')])
+            : redirect('/');
     }
 }

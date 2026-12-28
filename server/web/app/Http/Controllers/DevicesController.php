@@ -18,7 +18,7 @@ class DevicesController extends Controller
     public function index(Request $request): Response
     {
         $user = TeamController::user($request);
-        $devices = $user->devices()->withTrashed()->with('team')
+        $devices = $user->pairedDevices()->withTrashed()->with('team')
             ->orderByRaw('deleted_at is not null')->orderByDesc('audio_seconds')->get();
         $mostUsed = $devices->sortByDesc('audio_seconds')->first();
 

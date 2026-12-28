@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use App\Http\Middleware\RequireSensitiveActionConfirmation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
@@ -25,10 +24,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        config([
-            'passkeys.management_middleware' => [RequireSensitiveActionConfirmation::class],
-        ]);
-
         // Operators run the platform: the engine, its GPUs and its clients.
         Gate::define('operate', fn (User $user): bool => $user->is_operator);
 

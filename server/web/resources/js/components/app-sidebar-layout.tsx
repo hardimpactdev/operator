@@ -5,11 +5,13 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { useFlashToast } from "@/hooks/use-flash-toast";
+import { useStatusToast } from "@/hooks/use-status-toast";
 import type { AppLayoutProps } from "@/lib/types";
 
 /** The app shell: the sidebar on the canvas, the page in a floating panel; no header bar. */
 export default function AppSidebarLayout({ children }: AppLayoutProps) {
     useFlashToast();
+    useStatusToast();
 
     return (
         <AppShell variant="sidebar">

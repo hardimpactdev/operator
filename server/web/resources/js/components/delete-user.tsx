@@ -1,11 +1,9 @@
-import { Form } from "@inertiajs/react";
-import { useRef } from "react";
+import { useState } from "react";
 import ProfileController from "@/actions/App/Http/Controllers/Settings/ProfileController";
+import { useConfirmedAction } from "@/components/action-confirmation-provider";
 import Heading from "@/components/heading";
 import InputError from "@/components/input-error";
-import PasswordInput from "@/components/password-input";
 import { Button } from "@/components/ui/button";
-import { toastFirstFormError } from "@/lib/form-errors";
 import {
     Dialog,
     DialogClose,
@@ -15,10 +13,22 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 
 export default function DeleteUser() {
-    const passwordInput = useRef<HTMLInputElement>(null);
+    const action = useConfirmedAction();
+    const [open, setOpen] = useState(false);
+
+    const handleDelete = async () => {
+        // Make room for the confirmation dialog.
+        setOpen(false);
+
+        const answer = await action.run(ProfileController.destroy());
+
+        if (answer) {
+            // In full, so nothing of the deleted account stays in memory.
+            window.location.assign(answer.data.redirect);
+        }
+    };
 
     return (
         <div className="space-y-6">
@@ -33,9 +43,15 @@ export default function DeleteUser() {
                     <p className="text-sm">Please proceed with caution, this cannot be undone.</p>
                 </div>
 
-                <Dialog>
+                <Dialog open={open} onOpenChange={setOpen}>
                     <DialogTrigger
-                        render={<Button variant="destructive" data-test="delete-user-button" />}
+                        render={
+                            <Button
+                                variant="destructive"
+                                disabled={action.processing}
+                                data-test="delete-user-button"
+                            />
+                        }
                     >
                         Delete account
                     </DialogTrigger>
@@ -43,66 +59,25 @@ export default function DeleteUser() {
                         <DialogTitle>Are you sure you want to delete your account?</DialogTitle>
                         <DialogDescription>
                             Once your account is deleted, all of its resources and data will also be
-                            permanently deleted. Please enter your password to confirm you would
-                            like to permanently delete your account.
+                            permanently deleted. We may ask you to confirm it's you first.
                         </DialogDescription>
 
-                        <Form
-                            {...ProfileController.destroy.form()}
-                            options={{
-                                preserveScroll: true,
-                            }}
-                            onError={(errors) => {
-                                toastFirstFormError(errors);
-                                passwordInput.current?.focus();
-                            }}
-                            resetOnSuccess
-                            className="space-y-6"
-                        >
-                            {({ resetAndClearErrors, processing, errors }) => (
-                                <>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="password" className="sr-only">
-                                            Password
-                                        </Label>
-
-                                        <PasswordInput
-                                            id="password"
-                                            name="password"
-                                            ref={passwordInput}
-                                            placeholder="Password"
-                                            autoComplete="current-password"
-                                        />
-
-                                        <InputError message={errors.password} />
-                                    </div>
-
-                                    <DialogFooter className="gap-2">
-                                        <DialogClose
-                                            render={
-                                                <Button
-                                                    variant="secondary"
-                                                    onClick={() => resetAndClearErrors()}
-                                                />
-                                            }
-                                        >
-                                            Cancel
-                                        </DialogClose>
-
-                                        <Button
-                                            type="submit"
-                                            variant="destructive"
-                                            disabled={processing}
-                                            data-test="confirm-delete-user-button"
-                                        >
-                                            Delete account
-                                        </Button>
-                                    </DialogFooter>
-                                </>
-                            )}
-                        </Form>
+                        <DialogFooter className="gap-2">
+                            <DialogClose render={<Button variant="secondary" />}>
+                                Cancel
+                            </DialogClose>
+                            <Button
+                                variant="destructive"
+                                onClick={handleDelete}
+                                data-test="confirm-delete-user-button"
+                            >
+                                Delete account
+                            </Button>
+                        </DialogFooter>
                     </DialogContent>
                 </Dialog>
+
+                <InputError message={action.error ?? undefined} />
             </div>
         </div>
     );

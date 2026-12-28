@@ -35,7 +35,7 @@ class DeviceApprovalController extends Controller
             ],
             'teams' => $user->teams()->orderBy('name')->get()->map(fn (Team $t): array => ['id' => $t->id, 'name' => $t->name, 'isPersonal' => $t->is_personal])->values(),
             'currentTeamId' => $user->current_team_id,
-            'devices' => $user->devices()->with('team')->orderByDesc('last_used_at')->get()->map(fn (Device $d): array => $d->toSummary())->values(),
+            'devices' => $user->pairedDevices()->with('team')->orderByDesc('last_used_at')->get()->map(fn (Device $d): array => $d->toSummary())->values(),
             'limit' => Device::LIMIT,
         ]);
     }

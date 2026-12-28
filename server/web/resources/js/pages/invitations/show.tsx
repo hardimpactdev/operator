@@ -22,10 +22,12 @@ type Props = {
     };
     signedInAs: string | null;
     emailMatches: boolean;
+    /** From the invitation's email. Null for the link the team copies. */
+    proof: string | null;
 };
 
 /** An invitation link: sign up into the team, log in to accept, or accept or decline. */
-export default function InvitationShow({ invitation, signedInAs, emailMatches }: Props) {
+export default function InvitationShow({ invitation, signedInAs, emailMatches, proof }: Props) {
     if (!invitation.valid) {
         return (
             <AuthSimpleLayout
@@ -90,6 +92,14 @@ export default function InvitationShow({ invitation, signedInAs, emailMatches }:
                 {({ processing, errors }) => (
                     <>
                         <input type="hidden" name="invitation" value={invitation.code} />
+                        {proof ? (
+                            <input type="hidden" name="invitation_proof" value={proof} />
+                        ) : (
+                            <p className="text-center text-sm text-muted-foreground">
+                                We email you a link to verify your address first. Then log in and
+                                open this invitation again to join.
+                            </p>
+                        )}
                         <div className="grid gap-1.5">
                             <Label htmlFor="name">Name</Label>
                             <Input id="name" name="name" autoComplete="name" autoFocus required />
@@ -131,7 +141,7 @@ export default function InvitationShow({ invitation, signedInAs, emailMatches }:
                             disabled={processing}
                             data-test="join-team"
                         >
-                            Create account and join
+                            {proof ? "Create account and join" : "Create account"}
                         </Button>
                         <p className="text-center text-[13px] text-muted-foreground">
                             Already have an account?{" "}

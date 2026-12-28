@@ -46,7 +46,7 @@ class TeamInvitation extends Notification
             ->line(__('The link works for 7 days.'))
             ->action(
                 __('Join :teamName', ['teamName' => $team->name]),
-                url('/invitations/'.$this->invitation->code),
+                $this->invitation->emailedUrl(),
             );
     }
 

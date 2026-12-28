@@ -2,7 +2,8 @@
 # The operator-server image: the engine and, unless OPERATOR_SERVER_WEB=off, the web UI and its scheduler. The container
 # stops when either stops, so Docker's restart policy restarts both.
 set -euo pipefail
-source "$(dirname "$0")/environment.sh"
+app=$(cd "$(dirname "$0")" && pwd)
+source "$app/environment.sh"
 data=${OPERATOR_SERVER_DATA:-/data}
 
 if [ "${OPERATOR_SERVER_WEB:-on}" != off ]; then
@@ -14,7 +15,10 @@ if [ "${OPERATOR_SERVER_WEB:-on}" != off ]; then
     touch "$data/web/database.sqlite"
     # The engine makes its admin token on start; make it now, so the UI can read it at once.
     python -c "from pathlib import Path; from operator_server.clients import load_admin_token; load_admin_token(Path('$data'))"
-    (cd /app/web && php artisan migrate --force --no-interaction -q && php artisan optimize -q)
+    (cd "$app/web" && php artisan migrate --force --no-interaction -q)
+    # Once per data volume, while nobody can sign in; it stops the start when it cannot import everything.
+    (cd "$app/web" && bash "$app/import-sign-in-methods.sh" "$data/web")
+    (cd "$app/web" && php artisan optimize -q)
 fi
 
 # Signed-in devices need the web platform; without it only the engine's own clients connect.
@@ -22,9 +26,9 @@ fi
 python -m operator_server &
 pids=($!)
 if [ "${OPERATOR_SERVER_WEB:-on}" != off ]; then
-    frankenphp run --config /app/Caddyfile &
+    frankenphp run --config "$app/Caddyfile" &
     pids+=($!)
-    (cd /app/web && exec bash /app/prune-devices.sh "$data/web/last-device-prune-day") &
+    (cd "$app/web" && exec bash "$app/prune-devices.sh" "$data/web/last-device-prune-day") &
     pids+=($!)
 fi
 trap 'kill -TERM "${pids[@]}" 2>/dev/null' TERM INT

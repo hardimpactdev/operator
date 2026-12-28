@@ -78,5 +78,6 @@ export default function Register() {
 
 Register.layout = {
     title: "Create your Operator account",
-    description: "You start with your own team. Invite others later.",
+    description:
+        "You start with your own team. Invite others later. We email you a link to verify your address first.",
 };

@@ -1,6 +1,6 @@
 # Operator server web UI: agent notes
 
-Laravel 13 (PHP 8.4+), Inertia v3 with React 19, Tailwind CSS v4, shadcn on Base UI and VitePlus,
+Laravel 13 (PHP 8.5+), Inertia v3 with React 19, Tailwind CSS v4, shadcn on Base UI and VitePlus,
 from `nckrtl/launch-starter-kit`. The UI reaches the engine (`../engine`) only through its admin
 API (`config/operator.php`, `app/Services/Engine`). `../README.md` covers setup, the protocol and the
 Docker image. `docs/agents.md` covers MCP, the frontend and the file map.
@@ -11,7 +11,7 @@ Run them in `server/web`, or from the repository root with `composer --working-d
 
 | Intent                      | Command                                                                          |
 | --------------------------- | -------------------------------------------------------------------------------- |
-| Full gate before hand-off   | `composer check` (Pint test, PHPStan level 9, `vp check`, full Pest)             |
+| Full gate before hand-off   | `composer check` (Pint test, PHPStan level 9, `vp check`, Vitest, full Pest)     |
 | Fix formatting and upgrades | `composer fix` (Rector, Pint, `vp check --fix`)                                  |
 | Unit and Feature tests      | `composer test` (Pest `--tia`), or `composer test:full`                          |
 | Browser tests               | `composer test:browser` (builds first; once: `bunx playwright install chromium`) |
@@ -38,6 +38,30 @@ ecosystem API.
 - UI changes also need a manual check in a real browser, including the console.
 - Report the exact tests and browser checks that passed. If you skip browser checks, say why the
   change has no UI surface.
+
+## Sign-in (Keyring)
+
+`keyring/keyring` and `@keyringjs/keyring` own sign-in, registration, resets, email changes, sign-in
+methods, sessions and trusted browsers. Pin both to the same exact version. `app/Providers/KeyringServiceProvider.php`
+and `config/keyring.php` hold the policy, `app/Actions/Keyring` this app's part (invitations, personal
+teams).
+
+- `email` and `password` only change through Keyring. Trusted admin code uses
+  `Keyring::withoutProtection()` with a reason (`app:user`).
+- `User::devices()` is Keyring's: trusted browsers. The Operator apps are `User::pairedDevices()`.
+- Only `TeamInvitation::emailedUrl()` proves the invited mailbox. Never show it, or its proof, to the team:
+  with it a new account is verified and joins at once.
+- Put `keyring.fresh:15m` on sensitive changes and `keyring.owner:15m` on routes that only end access.
+  Send them from React with `useConfirmedAction()`: it opens the confirmation dialog on a 423 and
+  sends the request once more.
+- Settings → Profile and Security do not poll: Keyring keeps their progress in the session.
+- Never add `unsafe-eval` to the CSP presets.
+- The `two_factor_*` columns and the `passkeys` table are the old release's data. Only the container's one-time import
+  reads them (`../docker/import-sign-in-methods.sh`, `../README.md` "Sign-in import"); a later migration drops them.
+
+Checks: `tests/Feature/Auth`, `tests/Feature/Settings`, `tests/Feature/ContainerStartTest.php`,
+`tests/Browser/SecurityTest.php` and `composer test:js`. In a browser test, act for another device
+with a request from the page (`postFromDevice()`): one the test makes itself signs the page out.
 
 ## Transcripts
 
@@ -69,8 +93,8 @@ The engine queues completed iPhone uploads/streams and saved text in a durable S
 imports existing saved text attributed to `device-<id>`. Legacy client-token text has no user owner
 and is not imported. Cancelled/empty streams and intermediate model output are not stored.
 Checks: `tests/Feature/TranscriptsTest.php`, `tests/Browser/TranscriptsTest.php`, and
-`../engine/test_transcripts.py`. On a Mac with Homebrew, use `/opt/homebrew/opt/php@8.4/bin/php` for Pest/PHPStan;
-the installed Homebrew PHP 8.5 runner crashes with SIGBUS. Production PHP 8.5 on Linux builds normally.
+`../engine/test_transcripts.py`. The app needs PHP 8.5. The Homebrew PHP 8.5 runner
+has crashed with SIGBUS on a Mac; run Pest and PHPStan on Linux there. Production PHP 8.5 on Linux builds normally.
 
 Team deletion signs out each active team device before deleting memberships and the team. It
 clears stored tokens and asks the engine to evict cached credentials and disconnect sockets.

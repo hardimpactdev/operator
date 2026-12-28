@@ -2,11 +2,15 @@
 
 namespace Tests;
 
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Http;
+use Keyring\Testing\InteractsWithKeyring;
 
 abstract class TestCase extends BaseTestCase
 {
+    use InteractsWithKeyring;
+
     /** Values phpunit.xml forces. PHPUnit sets them with putenv() and $_ENV only. */
     private const ISOLATED = [
         'APP_ENV', 'CACHE_STORE', 'DB_CONNECTION', 'DB_DATABASE', 'DB_URL', 'MAIL_MAILER',
@@ -36,5 +40,19 @@ abstract class TestCase extends BaseTestCase
 
         // Tests never reach a real engine or other service; fake every request with Http::fake().
         Http::preventStrayRequests();
+    }
+
+    /**
+     * Act as the user in a browser of their own. Keyring ends a session that changes hands, so a test
+     * that switches users needs a new one.
+     */
+    public function actingAs(Authenticatable $user, $guard = null)
+    {
+        $current = auth()->guard($guard)->user();
+        if ($current !== null && $current->getAuthIdentifier() !== $user->getAuthIdentifier()) {
+            $this->flushSession();
+        }
+
+        return parent::actingAs($user, $guard);
     }
 }

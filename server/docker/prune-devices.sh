@@ -6,7 +6,9 @@ while true; do
     now=$(date +%s)
     day=$((now / 86400))
     if [[ ! -f "$stamp" || $(<"$stamp") != "$day" ]]; then
-        if ! php artisan devices:prune --no-interaction; then
+        # Keyring's daily job (ended sessions, old security events) needs Laravel's scheduler, which
+        # does not run here.
+        if ! php artisan devices:prune --no-interaction || ! php artisan keyring:prune --no-interaction; then
             sleep 300
             continue
         fi
