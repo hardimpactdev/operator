@@ -49,6 +49,8 @@ teams).
 - `email` and `password` only change through Keyring. Trusted admin code uses
   `Keyring::withoutProtection()` with a reason (`app:user`).
 - `User::devices()` is Keyring's: trusted browsers. The Operator apps are `User::pairedDevices()`.
+- Only `TeamInvitation::emailedUrl()` proves the invited mailbox. Never show it, or its proof, to the team:
+  with it a new account is verified and joins at once.
 - Put `keyring.fresh:15m` on sensitive changes and `keyring.owner:15m` on routes that only end access.
   Send them from React with `useConfirmedAction()`: it opens the confirmation dialog on a 423 and
   sends the request once more.

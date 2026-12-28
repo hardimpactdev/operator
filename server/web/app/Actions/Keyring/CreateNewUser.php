@@ -16,7 +16,9 @@ use Keyring\Facades\Keyring;
 
 /**
  * Sign-up: every user gets a personal team. With an invitation code the email must be the invited
- * one; it counts as verified (the link reached it) and the user joins that team and starts in it.
+ * one. Only the proof from the invitation's email shows that the user reads that mailbox: with it the
+ * address counts as verified and the user joins that team and starts in it. The team can see the code
+ * too, so without the proof the account verifies its address first and accepts the invitation then.
  */
 class CreateNewUser implements CreatesNewUsers
 {
@@ -40,10 +42,11 @@ class CreateNewUser implements CreatesNewUsers
             'email' => ['required', 'string', 'email', 'max:255'],
             'password' => $this->passwordRules(context: [$input['name'] ?? null, $input['email']]),
             'invitation' => ['nullable', 'string'],
+            'invitation_proof' => ['nullable', 'string'],
         ])->validate();
 
         $invitation = $this->invitation($validated);
-        if ($invitation instanceof TeamInvitation && request()->hasSession()) {
+        if ($invitation?->isProvenBy($validated['invitation_proof'] ?? null) && request()->hasSession()) {
             // The login page's message: this account needs no verification email.
             session()->flash('joiningTeam', $invitation->team->name);
         }
@@ -69,7 +72,7 @@ class CreateNewUser implements CreatesNewUsers
         ]);
         $this->createTeam->handle($user, $user->name, isPersonal: true);
 
-        if ($invitation instanceof TeamInvitation) {
+        if ($invitation?->isProvenBy($input['invitation_proof'] ?? null)) {
             $user->forceFill(['email_verified_at' => now()])->save();
             $invitation->team->memberships()->create(['user_id' => $user->id, 'role' => $invitation->role]);
             $invitation->update(['accepted_at' => now()]);

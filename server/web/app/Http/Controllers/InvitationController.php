@@ -11,20 +11,22 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
-use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
  * An invitation link: guests sign up (the email is the invited one) or log in; signed-in users
- * with the invited email accept or decline.
+ * with the invited email accept or decline. The link in the email also carries a proof, with which
+ * signing up verifies the address and joins the team at once (CreateNewUser).
  */
 class InvitationController extends Controller
 {
-    public function show(Request $request, TeamInvitation $invitation): Response
+    public function show(Request $request, TeamInvitation $invitation): SymfonyResponse
     {
         $invitation->load('team', 'inviter');
         $user = $request->user();
+        $proof = $request->query('proof');
 
-        return Inertia::render('invitations/show', [
+        $response = Inertia::render('invitations/show', [
             'invitation' => [
                 'code' => $invitation->code,
                 'email' => $invitation->email,
@@ -35,13 +37,19 @@ class InvitationController extends Controller
             ],
             'signedInAs' => $user instanceof User ? $user->email : null,
             'emailMatches' => $user instanceof User && strtolower($user->email) === strtolower($invitation->email),
-        ]);
+            // From this request's own link, so only the invitation's email has it.
+            'proof' => $invitation->isProvenBy($proof) ? $proof : null,
+        ])->toResponse($request);
+        $response->headers->set('Cache-Control', 'no-store');
+        $response->headers->set('Referrer-Policy', 'same-origin');
+
+        return $response;
     }
 
     public function accept(Request $request, TeamInvitation $invitation): RedirectResponse
     {
         $user = TeamSettings::user($request);
-        if (! $invitation->isPending() || strtolower($user->email) !== strtolower($invitation->email)) {
+        if (! $invitation->isPending() || ! $user->hasVerifiedEmail() || strtolower($user->email) !== strtolower($invitation->email)) {
             abort(403);
         }
         $invitation->load('team');

@@ -133,7 +133,8 @@ and `OPERATOR_ADDRESS_OPERATOR`, `OPERATOR_ADDRESS_OPENAI`, `OPERATOR_ADDRESS_DI
 it shows (`OPERATOR_ADDRESSES_FROM_REQUEST=true`, set in the image, fills unset Operator and OpenAI
 addresses from the host the browser used). Accounts: anyone can sign up (each account gets a personal team; an invitation link joins a
 team, Settings → Team). A new account signs in once its address is verified, which needs outgoing mail (below);
-an invited one is verified already. Owners and admins can invite members to their current team, including a personal team. Operators see the engine (Server) and its clients; make one with
+one made from the link in an invitation's email is verified already and joins the team at once. The link the team
+copies in Settings proves no mailbox: that account verifies first, then accepts the invitation. Owners and admins can invite members to their current team, including a personal team. Operators see the engine (Server) and its clients; make one with
 `php artisan app:user <email> --name=<name>` (prints a password; run it again to reset it and sign that user
 out everywhere; a second factor stays). Design:
 `docs/platform.md`. Checks: `composer --working-dir=server/web check`.

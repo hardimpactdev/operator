@@ -66,6 +66,26 @@ class TeamInvitation extends Model
     }
 
     /**
+     * The link for the invitation's email, and only for that: it carries the proof that whoever
+     * opens it reads that mailbox. The team sees and copies the link without it (Settings → Team).
+     */
+    public function emailedUrl(): string
+    {
+        return url('/invitations/'.$this->code).'?proof='.$this->proof();
+    }
+
+    /** Whether $proof came from the invitation's email. The code and address alone prove nothing. */
+    public function isProvenBy(mixed $proof): bool
+    {
+        return is_string($proof) && hash_equals($this->proof(), $proof);
+    }
+
+    private function proof(): string
+    {
+        return hash_hmac('sha256', 'team-invitation|'.$this->code.'|'.strtolower($this->email), config()->string('app.key'));
+    }
+
+    /**
      * Determine if the invitation has been accepted.
      */
     public function isAccepted(): bool
