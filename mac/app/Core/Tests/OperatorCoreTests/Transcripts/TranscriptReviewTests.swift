@@ -4,7 +4,7 @@ import Testing
 
 struct TranscriptReviewTests {
     @Test @MainActor func deletingOlderRecordInvalidatesArchivePageWithoutChangingRecentCache() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let history = TranscriptHistory(store: StateStore(folder: folder), runs: [Run(id: "recent", text: "Recent")])
         let archive = try #require(history.archive)
@@ -38,7 +38,7 @@ struct TranscriptReviewTests {
         #expect(TranscriptReviewTimings.valid(0) == 0)
     }
     @Test func typingAndPlaybackAreNotApprovalAndOriginalApprovalKeepsDraft() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let archive = try TranscriptArchive(stateFolder: folder)
         var run = Run(id: "review", text: "Use 3 TB.")
@@ -62,7 +62,7 @@ struct TranscriptReviewTests {
         #expect(try reopened.detail(run.id)?.run.text == "Use 3 TB.")
     }
     @Test func savedCorrectionMatchesOnlyExactTextAndFrozenInput() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let archive = try TranscriptArchive(stateFolder: folder)
         var run = Run(id: "review", text: "Use 3 TB.")
@@ -94,7 +94,7 @@ struct TranscriptReviewTests {
         #expect(migrated.status == "Approved unchanged")
     }
     @Test func formattingFollowsFixedRecognitionUntilSavedOrChosen() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let archive = try TranscriptArchive(stateFolder: folder)
         var run = Run(id: "follow", text: "Send it to Con.")

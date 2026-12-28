@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-task_tmp=$(mktemp -d "$PWD/build/demo-test.XXXXXX")
+task_tmp=$(mktemp -d "${OPERATOR_SCRATCH:-$PWD/build}/demo-test.XXXXXX")
 trap 'rm -rf "$task_tmp"' EXIT
 swiftc -DDEBUG app/App/DemoStorage.swift scripts/test-demo-storage.swift -o "$task_tmp/probe"
 python3 - "$task_tmp" <<'PY'

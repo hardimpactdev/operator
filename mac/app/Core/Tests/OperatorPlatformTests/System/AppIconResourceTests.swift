@@ -6,7 +6,7 @@ import Testing
 struct AppIconResourceTests {
     @Test("reads named icons and sees a replaced resource and plist at the same path")
     func replacement() throws {
-        let app = FileManager.default.temporaryDirectory.appending(path: "icon-\(UUID()).app")
+        let app = FileManager.default.scratchDirectory.appending(path: "icon-\(UUID()).app")
         defer { try? FileManager.default.removeItem(at: app) }
         let resources = app.appending(path: "Contents/Resources")
         try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)

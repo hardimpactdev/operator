@@ -5,7 +5,7 @@ import Testing
 /// Suggestions from edits made to pasted text, alone and together with saved reviews.
 @MainActor
 struct ObservedSuggestionTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
     private let editor = AppRef(id: "test.editor", name: "Editor")
     private let mail = AppRef(id: "test.mail", name: "Mail")
 

@@ -158,7 +158,7 @@ struct DictationGlueTests {
 @Suite("Transcript history and Dictionary model")
 struct StoreModelTests {
     func folder() -> StateStore {
-        StateStore(folder: FileManager.default.temporaryDirectory.appending(path: "operator-glue-\(UUID().uuidString)", directoryHint: .isDirectory))
+        StateStore(folder: FileManager.default.scratchDirectory.appending(path: "operator-glue-\(UUID().uuidString)", directoryHint: .isDirectory))
     }
 
     func record(_ id: String, _ text: String, language: String = "en", mode: DictationRunRecord.Mode = .dictation) -> DictationRunRecord {

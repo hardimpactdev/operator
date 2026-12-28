@@ -40,7 +40,9 @@ enum DemoStorage {
             return
         }
         // Re-exec: changing HOME after Foundation initializes is too late for preferences.
-        let root = FileManager.default.temporaryDirectory.appending(path: "operator-demo-\(UUID().uuidString)")
+        // `temporaryDirectory` ignores TMPDIR, which a CI job sets to a folder it deletes.
+        let temporary = env["TMPDIR"].map { URL(filePath: $0, directoryHint: .isDirectory) } ?? FileManager.default.temporaryDirectory
+        let root = temporary.appending(path: "operator-demo-\(UUID().uuidString)")
         do {
             try FileManager.default.createDirectory(at: root.appending(path: "Library/Preferences"),
                 withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

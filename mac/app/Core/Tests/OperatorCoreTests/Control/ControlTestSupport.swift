@@ -42,7 +42,7 @@ func controlRequest(_ method: String, _ path: String, _ headers: [(String, Strin
 }
 
 func controlTemporaryDirectory(_ name: String) -> URL {
-    FileManager.default.temporaryDirectory.appending(path: "operator-\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
+    FileManager.default.scratchDirectory.appending(path: "operator-\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
 }
 
 /// The fixture folder `Tests/Fixtures/status`.
@@ -50,4 +50,12 @@ func statusFixture(_ name: String) throws -> Data {
     let url = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Fixtures/status/\(name).json")
     return try Data(contentsOf: url)
+}
+
+extension FileManager {
+    /// The folder for a check's temporary files: $TMPDIR, which `temporaryDirectory` ignores on macOS.
+    /// A self-hosted CI job sets it to a folder that the job deletes (scripts/ci/prepare-runner.sh).
+    var scratchDirectory: URL {
+        ProcessInfo.processInfo.environment["TMPDIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? temporaryDirectory
+    }
 }

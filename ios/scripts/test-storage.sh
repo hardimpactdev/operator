@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-probe=$(mktemp -d /tmp/operator-ios-storage.XXXXXX)
+probe=$(mktemp -d "${OPERATOR_SCRATCH:-/tmp}/operator-ios-storage.XXXXXX")
 trap 'rm -rf "$probe"' EXIT
 swiftc Shared/ProductStorage.swift scripts/test-storage.swift -o "$probe/check"
 "$probe/check"

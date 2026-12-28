@@ -6,7 +6,7 @@ import Testing
 final class StorageTempFolder {
     let url: URL
     init() {
-        url = FileManager.default.temporaryDirectory.appending(path: "operator-storage-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        url = FileManager.default.scratchDirectory.appending(path: "operator-storage-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
     deinit { try? FileManager.default.removeItem(at: url) }

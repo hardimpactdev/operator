@@ -13,7 +13,7 @@ spm=${OPERATOR_NATIVE_SPM:-$PWD/build/native-spm}
 derived=${OPERATOR_NATIVE_DERIVED_DATA:-$PWD/build/native-derived}
 
 mkdir -p build
-task_frontmost_check=$(mktemp -d "$PWD/build/frontmost-check.XXXXXX")
+task_frontmost_check=$(mktemp -d "${OPERATOR_SCRATCH:-$PWD/build}/frontmost-check.XXXXXX")
 trap 'task_status=$?; rm -rf "$task_frontmost_check"; vm_build_cleanup "$task_status" "$spm" "$derived"' EXIT
 swiftc native/Sources/OperatorNative/FrontmostPID.swift scripts/test-frontmost-pid.swift -o "$task_frontmost_check/check"
 "$task_frontmost_check/check"

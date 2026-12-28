@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-work=$(mktemp -d "$PWD/build/speech-presence.XXXXXX")
+work=$(mktemp -d "${OPERATOR_SCRATCH:-$PWD/build}/speech-presence.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 swiftc -O -swift-version 5 shared/SileroPredictor.swift whisper/Sources/OperatorWhisper/Text/SpeechPresence.swift \
   whisper/Sources/OperatorWhisper/Text/SpeechActivity.swift scripts/test-speech-presence.swift -o "$work/check"

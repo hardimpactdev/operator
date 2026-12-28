@@ -188,7 +188,7 @@ struct CommandPagesTests {
 
     @Test("commands.json keeps the three keys as the Tauri app's JSON text")
     func storageFormat() async throws {
-        let store = StateStore(folder: FileManager.default.temporaryDirectory.appending(path: "operator-commands-\(UUID().uuidString)"))
+        let store = StateStore(folder: FileManager.default.scratchDirectory.appending(path: "operator-commands-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: store.folder) }
         let storage = CommandStorage(store: store)
         let triggers = TriggersModel(storage: storage)
@@ -219,7 +219,7 @@ struct CommandPagesTests {
 
     @Test("a failed trigger delete keeps the item and exposes the storage error")
     func failedTriggerDelete() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "command-write-\(UUID().uuidString)")
+        let folder = FileManager.default.scratchDirectory.appending(path: "command-write-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let model = TriggersModel(storage: CommandStorage(store: StateStore(folder: folder)))
         let trigger = try model.add(name: "Docs", phrases: "", action: .link(url: "https://example.com"))

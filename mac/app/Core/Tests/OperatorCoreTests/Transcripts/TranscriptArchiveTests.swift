@@ -5,7 +5,7 @@ import Testing
 
 struct TranscriptArchiveTests {
     func temporary() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("operator-review-\(UUID().uuidString)")
+        let dir = FileManager.default.scratchDirectory.appendingPathComponent("operator-review-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the path selector, the CI planner, the gates in ci.yml and scripts/task-check.sh.
+"""Tests for the path selector, the CI planner, ci.yml, the suites' runners and scripts/task-check.sh.
 
     python3 scripts/ci/test_ci.py [name of a test or class]
 
@@ -187,7 +187,7 @@ class PlanTest(unittest.TestCase):
     def github(self):
         selected = {suite for suite in SUITES if self.pr_outputs[suite] == "run"}
         results = {name: "success" for name in plan.GATE_JOBS}
-        results.update({job: "success" if suite in selected else "skipped" for suite, job in plan.SUITE_JOBS.items()})
+        results.update({job: "success" if suite in selected else "skipped" for suite, jobs in plan.SUITE_JOBS.items() for job in jobs})
         results.update({plan.SIGNING_JOB: "skipped", plan.EVIDENCE_JOB + self.pr_outputs["evidence"]: "success"})
         self.run = {
             "id": 100, "workflow_id": 9, "path": plan.WORKFLOW, "event": "pull_request", "head_sha": self.head,
@@ -355,10 +355,13 @@ class PlanTest(unittest.TestCase):
                 [item.update(run_attempt=2) for item in self.jobs["jobs"]]),
             "failed suite": lambda: job("Mac suite").update(conclusion="failure"),
             "skipped suite": lambda: job("Mac suite").update(conclusion="skipped"),
+            "failed session checks": lambda: job("Mac session checks").update(conclusion="failure"),
+            "skipped session checks": lambda: job("Mac session checks").update(conclusion="skipped"),
+            "no session checks": lambda: (self.jobs["jobs"].remove(job("Mac session checks")), self.jobs.update(total_count=11)),
             "failed gate": lambda: job("Required checks").update(conclusion="failure"),
             "unselected suite ran": lambda: job("iOS suite").update(conclusion="success"),
-            "missing job": lambda: self.jobs.update(total_count=10, jobs=self.jobs["jobs"][1:]),
-            "incomplete job list": lambda: self.jobs.update(total_count=12),
+            "missing job": lambda: self.jobs.update(total_count=11, jobs=self.jobs["jobs"][1:]),
+            "incomplete job list": lambda: self.jobs.update(total_count=13),
             "duplicate job": lambda: self.jobs["jobs"].append(dict(job("Mac suite"))),
             "job of another run": lambda: job("Mac suite").update(run_id=99),
             "unknown job": lambda: self.jobs["jobs"].append({**job("Mac suite"), "name": "Extra"}),
@@ -484,15 +487,19 @@ class WorkflowTest(unittest.TestCase):
             name = plan.REQUIRED_JOBS[suite]
             self.assertEqual(len(re.findall(rf'(?m)^    name: "?{re.escape(name)}"?$', CI)), 1, name)
             text = job(gate)
-            self.assertIn(f'    name: "{name}"\n    if: always()\n    needs: [plan, {suite}-suite]\n    runs-on: ubuntu-24.04\n', text)
-            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ needs.{suite}-suite.result }}}}",
+            jobs, result = f"{suite}-suite", f"needs.{suite}-suite.result"
+            if suite == "mac":  # Two jobs; test_mac_check_requires_both_mac_jobs evaluates this expression.
+                jobs, session = "mac-suite, mac-session", "needs.mac-session.result"
+                result = f"{result} == {session} && {result} || format('{{0}}, session checks {{1}}', {result}, {session})"
+            self.assertIn(f'    name: "{name}"\n    if: always()\n    needs: [plan, {jobs}]\n    runs-on: ubuntu-24.04\n', text)
+            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ {result} }}}}\n",
                           "PLAN_RESULT: ${{ needs.plan.result }}", "permissions: {}"):
                 self.assertIn(value, text)
             self.assertEqual(script(gate), script("mac-tests"))
 
     def test_names_match_the_planner(self):
         names = set(re.findall(r'(?m)^    name: "?(.+?)"?$', CI))
-        self.assertEqual(names, {*plan.GATE_JOBS, *plan.SUITE_JOBS.values(), plan.SIGNING_JOB,
+        self.assertEqual(names, {*plan.GATE_JOBS, *(name for names in plan.SUITE_JOBS.values() for name in names), plan.SIGNING_JOB,
                                  plan.EVIDENCE_JOB + "${{ needs.plan.outputs.evidence }}"})
         self.assertLessEqual(len(plan.EVIDENCE_JOB) + 64, 100)
 
@@ -516,6 +523,32 @@ class WorkflowTest(unittest.TestCase):
         for suite in ("mac", "ios"):
             self.assertIn("&& needs.plan.outputs.design_kit != ''\n", job(f"{suite}-suite"))
             self.assertIn("repository: hardimpactdev/design-kit\n          ref: ${{ needs.plan.outputs.design_kit }}\n", job(f"{suite}-suite"))
+
+    def test_mac_check_requires_both_mac_jobs(self):
+        expression = re.search(r"SUITE_RESULT: \$\{\{(.+)\}\}", job("mac-tests"))[1]
+        results = ("success", "failure", "cancelled", "skipped")
+        for suite, session in itertools.product(results, repeat=2):
+            combined = evaluate(expression, needs={"mac-suite": {"result": suite}, "mac-session": {"result": session}})
+            for decision, accepted in (("run", "success"), ("skip", "skipped"), ("reuse", "skipped")):
+                with self.subTest(suite=suite, session=session, decision=decision):
+                    passed = self.bash("mac-tests", PLAN_RESULT="success", DECISION=decision, SUITE_RESULT=combined,
+                                       GITHUB_EVENT_NAME="merge_group", REUSED_RUN="12")
+                    self.assertEqual(passed, suite == session == accepted)
+
+    def test_session_checks_run_hosted_and_cover_what_the_suite_leaves_out(self):
+        session = job("mac-session")
+        self.assertIn("    needs: [plan]\n    if: needs.plan.outputs.mac == 'run'\n    runs-on: xcode-27\n", session)
+        self.assertIn("run: bash mac/scripts/test-session.sh\n", session)
+        suite, helpers, checks = ((ROOT / f"mac/scripts/{name}.sh").read_text() for name in ("test-ci", "test", "test-session"))
+        self.assertIn("OPERATOR_SKIP_SESSION_CHECKS=1 bash scripts/test.sh\n", suite)
+        self.assertIn("bash scripts/test-native.sh --skip WindowServerTests\n", suite)
+        self.assertIn("    bash scripts/test-session.sh helpers\n", helpers)
+        self.assertIn("--filter WindowServerTests\n", checks)
+        tests = (ROOT / "mac/app/Core/Tests/OperatorPlatformTests/Keyboard/KeyboardPlatformTests.swift").read_text()
+        self.assertIn("@Suite struct WindowServerTests {\n", tests)
+        for name in ("test-clipboard.swift", "test-cursor-insertion.swift"):
+            self.assertIn(name, checks)
+            self.assertNotIn(name, helpers)
 
     def test_verdict_requires_all_three_checks(self):
         self.assertIn("    if: always()\n    needs: [mac-tests, ios-tests, server-checks]\n", job("checks-verdict"))
@@ -550,6 +583,275 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(CI.count("github.token"), 1)
         self.assertIn("GH_TOKEN: ${{ github.event_name == 'merge_group' && github.token || '' }}", job("plan"))
         self.assertEqual(CI.count("uses: actions/checkout@"), CI.count("persist-credentials: false"))
+
+
+def runner(name, **context):
+    """Evaluates the runs-on expression of one job for a GitHub context, e.g. event_name="push"."""
+    expression = re.search(r"(?s)    runs-on: >-\n +\$\{\{(.+?)\}\}\n", job(name))[1]
+    return evaluate(expression, github={"repository": REPO, **context}, vars=context.get("vars", {}))
+
+
+def evaluate(expression, **contexts):
+    """Evaluates a GitHub expression that uses only contexts, literals, ==, &&, || and format()."""
+    def value(match):
+        node = contexts
+        for key in match[0].split("."):
+            node = node.get(key) if isinstance(node, dict) else None
+        return repr(node)
+
+    parts = re.split(r"('[^']*')", expression)  # The odd parts are string literals.
+    parts[::2] = [re.sub(r"\b(?:github|vars|needs)(?:\.[\w-]+)+", value, part).replace("&&", " and ").replace("||", " or ") for part in parts[::2]]
+    return eval(" ".join("".join(parts).split()), {"__builtins__": {}, "format": lambda text, *values: text.format(*values)})
+
+
+class RunnerTest(unittest.TestCase):
+    """Where the Mac and iOS suites run, and what they do to that machine."""
+
+    owner, orbit, queue, stranger = 18613261, 331678173, 118344674, 7
+
+    def assertRuns(self, expected, **context):
+        for name in ("mac-suite", "ios-suite"):
+            with self.subTest(job=name, **context):
+                self.assertEqual(runner(name, **{"vars": {"ORBIT_STUDIO_CI_ENABLED": "true"}, **context}), expected)
+
+    def pull_request(self, user, association="NONE", repo=REPO):
+        return {"event_name": "pull_request", "ref": "refs/pull/7/merge", "actor_id": str(user), "event": {"pull_request": {
+            "head": {"repo": repo and {"full_name": repo}}, "user": {"id": user}, "author_association": association}}}
+
+    def trusted(self):
+        yield from (self.pull_request(self.stranger, association) for association in ("OWNER", "MEMBER", "COLLABORATOR"))
+        yield from (self.pull_request(user) for user in (self.owner, self.orbit))
+        yield from ({"event_name": "push", "ref": "refs/heads/main", "actor_id": str(user)} for user in (self.owner, self.queue))
+        yield from ({"event_name": "merge_group", "ref": "refs/heads/gh-readonly-queue/main/pr-7-0", "actor_id": str(user)}
+                    for user in (self.owner, self.orbit))
+
+    def test_trusted_runs_use_orbit_studio_only_when_enabled(self):
+        for context in self.trusted():
+            self.assertRuns("orbit-studio", **context)
+            for variables in ({}, {"ORBIT_STUDIO_CI_ENABLED": ""}, {"ORBIT_STUDIO_CI_ENABLED": "false"}):
+                self.assertRuns("xcode-27", **{**context, "vars": variables})
+            self.assertRuns("xcode-27", **{**context, "repository": "someone/operator"})
+
+    def test_forks_and_untrusted_runs_stay_hosted(self):
+        for repo in ("someone/operator", None):
+            for user, association in itertools.product((self.owner, self.orbit, self.stranger), ("OWNER", "MEMBER", "COLLABORATOR", "NONE")):
+                self.assertRuns("xcode-27", **self.pull_request(user, association, repo))
+        for association in ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", None):
+            for user in (self.stranger, self.queue):
+                self.assertRuns("xcode-27", **self.pull_request(user, association))
+        for user in (self.stranger, self.orbit):
+            self.assertRuns("xcode-27", event_name="push", ref="refs/heads/main", actor_id=str(user))
+        self.assertRuns("xcode-27", event_name="push", ref="refs/heads/other", actor_id=str(self.owner))
+        for user in (self.stranger, self.queue):
+            self.assertRuns("xcode-27", event_name="merge_group", actor_id=str(user))
+        self.assertRuns("xcode-27", event_name="workflow_dispatch", ref="refs/heads/main", actor_id=str(self.owner))
+
+    def test_no_other_job_can_use_orbit_studio(self):
+        jobs = [name for name in re.findall(r"(?m)^  ([a-z-]+):$", CI.split("\njobs:\n")[1]) if "'orbit-studio'" in job(name)]
+        self.assertEqual(jobs, ["mac-suite", "ios-suite"])
+
+    def test_suites_keep_installed_tools_and_clean_up_a_self_hosted_runner(self):
+        steps = {name: job(name).split("\n      - name: ")[1:] for name in ("mac-suite", "ios-suite")}
+        for name in steps:
+            for line in re.findall(r".*brew install.*", job(name)):
+                self.assertRegex(line, r"command -v (\S+) \|\| brew install (xcodegen|ripgrep)$")
+            self.assertIn("bash ../scripts/ci/prepare-runner.sh /Applications/Xcode_27.2.app/Contents/Developer", job(name))
+            self.assertNotIn("DEVELOPER_DIR:", job(name))
+            self.assertIn("if: always() && runner.environment == 'self-hosted'\n", steps[name][-1])
+        self.assertEqual(steps["mac-suite"][-1].strip(), steps["ios-suite"][-1].strip())
+        cache = next(step for step in steps["mac-suite"] if "Swatinem/rust-cache@" in step)
+        self.assertIn("if: runner.environment == 'github-hosted'\n", cache)
+        self.assertEqual(CI.count("Swatinem/rust-cache@"), 1)
+
+        root = self.scratch({"xcrun": 'echo "$*" >> "$LOG"'})
+        (root / "operator-ci/tmp").mkdir(parents=True)
+        (root / "operator-ci/simulator").write_text("CREATED\n")
+        for _ in range(2):  # The second time there is nothing left to clean up.
+            self.assertEqual(self.clean_up(root)[0], 0)
+        self.assertFalse((root / "operator-ci").exists())
+        self.assertEqual((root / "log").read_text().splitlines(), ["simctl shutdown CREATED", "simctl delete CREATED"])
+
+    def clean_up(self, root):
+        """Runs the last step of the suites with `root` as the runner's temporary folder."""
+        step = job("ios-suite").split("\n      - name: ")[-1]
+        return self.run_script(root, "-e", "-c", textwrap.dedent(step.split("run: |\n", 1)[1]))
+
+    def scratch(self, tools):
+        root = Path(tempfile.mkdtemp(prefix="operator-ci-test."))
+        self.addCleanup(shutil.rmtree, root)
+        (root / "bin").mkdir()
+        for tool, body in tools.items():
+            (root / "bin" / tool).write_text(f"#!{shutil.which('bash')}\n{body}\n")
+            (root / "bin" / tool).chmod(0o755)
+        return root
+
+    def run_script(self, root, *command, **env):
+        env = {"PATH": f"{root}/bin:{os.environ['PATH']}", "HOME": str(root), "LOG": f"{root}/log", **env}
+        result = subprocess.run(["bash", *command], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return result.returncode, result.stdout.decode()
+
+    def prepare(self, environment, installed):
+        root = self.scratch({"xcodebuild": 'echo "Xcode at $DEVELOPER_DIR"', "xcode-select": "echo /selected", "brew": "", "cargo": ""})
+        (root / "Xcode").mkdir()
+        (root / "operator-ci").mkdir()
+        (root / "operator-ci/old").touch()
+        code, out = self.run_script(root, str(ROOT / "scripts/ci/prepare-runner.sh"), str(root / ("Xcode" if installed else "Missing")),
+                                    RUNNER_ENVIRONMENT=environment, RUNNER_TEMP=str(root), GITHUB_ENV=f"{root}/env", GITHUB_PATH=f"{root}/path")
+        lines = (root / "env").read_text().splitlines() if (root / "env").exists() else []
+        return root, code, out, dict(line.split("=", 1) for line in lines)
+
+    def test_prepare_selects_the_wanted_xcode_or_the_one_of_a_self_hosted_runner(self):
+        root, code, out, env = self.prepare("github-hosted", True)
+        self.assertEqual((code, env), (0, {"DEVELOPER_DIR": f"{root}/Xcode"}), out)
+        _, code, out, env = self.prepare("github-hosted", False)
+        self.assertEqual((code, env), (1, {}), out)
+        root, _, _, env = self.prepare("self-hosted", True)
+        self.assertEqual(env["DEVELOPER_DIR"], f"{root}/Xcode")
+        _, code, out, env = self.prepare("self-hosted", False)
+        self.assertEqual((code, env["DEVELOPER_DIR"]), (0, "/selected"), out)
+
+    def test_prepare_isolates_a_self_hosted_runner(self):
+        root, _, _, env = self.prepare("self-hosted", True)
+        self.assertFalse((root / "operator-ci/old").exists())
+        self.assertTrue(Path(env["TMPDIR"]).is_dir())
+        self.assertEqual(env.pop("TMPDIR"), env["OPERATOR_SCRATCH"])
+        del env["DEVELOPER_DIR"]
+        scripts = "".join((ROOT / path).read_text() for path in ("mac/scripts/test.sh", "mac/scripts/test-native.sh", "ios/scripts/test-ci.sh"))
+        for name, path in env.items():
+            self.assertTrue(path.startswith(f"{root}/operator-ci/"), path)
+            self.assertIn(f"${{{name}:-", scripts)
+
+    # The scripts of both suites that create temporary files, with the empty files each one needs here.
+    helpers = {
+        "mac/scripts/test.sh": ("mac/scripts/test-session.sh", "mac/scripts/test-whisper.sh", "mac/scripts/test-speech-presence.sh", "mac/scripts/test-publish-models.py"),
+        "mac/scripts/test-native.sh": ("mac/scripts/vm-build-cleanup.sh",),
+        **{f"mac/scripts/{name}.sh": () for name in ("test-whisper", "test-speech-presence", "test-voice-parity", "test-demo-storage", "test-update-watcher", "test-session")},
+        "ios/scripts/test-storage.sh": (), "ios/scripts/test-ci.sh": ()}
+
+    def test_a_killed_helper_leaves_files_only_where_the_job_cleans_up(self):
+        for path, needed in self.helpers.items():
+            if path == "ios/scripts/test-ci.sh":
+                continue
+            for isolated in (True, False):
+                if not isolated and path.startswith("ios/"):
+                    continue  # Its default is /tmp.
+                with self.subTest(path, isolated=isolated):
+                    # The first compiler run kills the script, so its trap cannot clean up.
+                    root = self.scratch({"swiftc": "kill -9 $PPID", "gunzip": "echo {}"})
+                    for name in needed:
+                        (root / name).parent.mkdir(parents=True, exist_ok=True)
+                        (root / name).touch()
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(ROOT / path, root / path)
+                    work = root / "operator-ci/tmp"
+                    work.mkdir(parents=True)
+                    env = {"OPERATOR_SCRATCH": str(work), "TMPDIR": str(work)} if isolated else {}
+                    code, out = self.run_script(root, path, *["helpers"] * path.endswith("/test.sh"), **env)
+                    self.assertEqual(code, -9, out)
+                    build = root / "mac/build"
+                    left = list(build.iterdir()) if build.exists() else []
+                    self.assertEqual((len(list(work.iterdir())), len(left)), (1, 0) if isolated else (0, 1))
+                    self.assertEqual(self.clean_up(root)[0], 0)
+                    self.assertFalse((root / "operator-ci").exists())
+
+    def test_a_killed_ios_suite_leaves_files_only_where_the_job_cleans_up(self):
+        code, out, log, _ = self.ios("self-hosted", kill=True)
+        self.assertEqual((code, log[-1]), (-9, "build id=CREATED port="), out)
+        root = self.root
+        self.assertEqual(len(list((root / "operator-ci/tmp").iterdir())), 2)
+        self.assertEqual(self.clean_up(root)[0], 0)
+        self.assertFalse((root / "operator-ci").exists())
+        self.assertEqual((root / "log").read_text().splitlines()[-2:], ["simctl shutdown CREATED", "simctl delete CREATED"])
+
+    def test_no_check_names_its_own_temporary_folder(self):
+        # Every shell script that the suites start, from the two entry points.
+        found, queue = set(), ["mac/scripts/test-ci.sh", "ios/scripts/test-ci.sh"]
+        while queue:
+            path = queue.pop()
+            if path not in found:
+                found.add(path)
+                text = (ROOT / path).read_text()
+                queue += [f"{path.split('/')[0]}/{name}" for name in re.findall(r"(?m)^\s*(?:\w+=\S+ )*(?:bash|source) (scripts/[\w-]+\.sh)", text)]
+        creating = {path for path in found if "mktemp" in (ROOT / path).read_text()}
+        self.assertEqual(creating, set(self.helpers))
+        for path in creating:
+            for line in re.findall(r".*mktemp.*", (ROOT / path).read_text()):
+                self.assertIn('"${OPERATOR_SCRATCH:-', line, path)
+        # On macOS these ignore TMPDIR; scratchDirectory does not.
+        checks = [*(ROOT / "mac/app/Core/Tests").rglob("*.swift"), *(ROOT / "mac/whisper/Tests").glob("*.swift"),
+                  ROOT / "mac/scripts/test-audio-stream.swift", ROOT / "mac/scripts/test-update-watcher.swift"]
+        for path in checks:
+            self.assertNotRegex(path.read_text(), r"\.temporaryDirectory|NSTemporaryDirectory", path)
+
+    simulators = {"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{"name": "iPad Pro", "udid": "IPAD"}, {"name": "iPhone 18 Pro", "udid": "PRO"},
+                                                        {"name": "iPhone Air", "udid": "AIR"}],
+        # A runtime for one iPhone model only.
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-3-iPhone19-4": [{"name": "iPhone 19", "udid": "MODEL"}],
+        "com.apple.CoreSimulator.SimRuntime.iOS-9-3": [{"name": "iPhone 18 Pro", "udid": "OLD"}],
+        "com.apple.CoreSimulator.SimRuntime.watchOS-28-0": [{"name": "Apple Watch", "udid": "WATCH"}]}}
+    started = "Test Case '-[DictationTests.A testB]' started."
+
+    def ios(self, environment, *attempts, simulators=None, kill=False):
+        """Runs ios/scripts/test-ci.sh with stubbed Xcode tools. `attempts` are the outputs of failing test runs.
+        `kill` ends the script during the first build."""
+        root = self.scratch({
+            "xcodegen": "", "xcrun": 'echo "$*" >> "$LOG"\ncase "$2" in list) cat simulators.json;; create) echo CREATED;; esac',
+            "xcodebuild": 'for last; do case "$last" in build|build-for-testing|test|test-without-building) action=$last;; esac; done\n'
+                          'echo "$action $4 port=${TEST_RUNNER_OPERATOR_FIXTURE_PORT:-}" >> "$LOG"\n'
+                          '[[ ! -e kill ]] || kill -9 $PPID\n'
+                          '[[ $action == test-without-building ]] || exit 0\n'
+                          'for failure in failure-*; do [[ -e $failure ]] || exit 0; cat "$failure"; rm "$failure"; exit 65; done'})
+        scripts = root / "ios/scripts"
+        scripts.mkdir(parents=True)
+        shutil.copy(ROOT / "ios/scripts/test-ci.sh", scripts)
+        for name in ("test-storage.sh", "test-simulator-preflight.py", "sync-product-identity.py"):
+            (scripts / name).touch()
+        (scripts / "dictation-fixture.py").write_text("import sys, time\nopen(sys.argv[-1], 'w').write('4242')\ntime.sleep(60)\n")
+        (root / "ios/simulators.json").write_text(json.dumps(self.simulators if simulators is None else simulators))
+        for number, output in enumerate(attempts):
+            (root / f"ios/failure-{number}").write_text(output + "\n")
+        if kill:
+            (root / "ios/kill").touch()
+        work = root / "operator-ci"
+        (work / "tmp").mkdir(parents=True)
+        env = {"OPERATOR_SCRATCH": f"{work}/tmp"} if environment == "self-hosted" else {}
+        code, out = self.run_script(root, "ios/scripts/test-ci.sh", RUNNER_ENVIRONMENT=environment, OPERATOR_CI_SIMULATOR=f"{work}/simulator", **env)
+        self.root = root
+        self.assertEqual(list((root / "ios/build").iterdir()), [], "temporary files are left")
+        if not kill:
+            self.assertEqual(list((work / "tmp").iterdir()), [], "temporary files are left")
+        created = (work / "simulator").read_text().strip() if (work / "simulator").exists() else None
+        return code, out, (root / "log").read_text().splitlines(), created
+
+    def test_ios_uses_and_keeps_an_installed_simulator_on_a_hosted_runner(self):
+        code, out, log, created = self.ios("github-hosted")
+        self.assertEqual((code, created), (0, None), out)
+        self.assertEqual(log, ["simctl list devices available -j", "simctl boot PRO", "build id=PRO port=", "build-for-testing id=PRO port=",
+                               "simctl bootstatus PRO -b", "test-without-building id=PRO port=4242"])
+
+    def test_ios_creates_and_deletes_its_simulator_elsewhere(self):
+        for environment, simulators in (("self-hosted", None), ("", None), ("github-hosted", {"devices": {}})):
+            with self.subTest(environment):
+                code, out, log, created = self.ios(environment, simulators=simulators)
+                self.assertEqual((code, created), (0, "CREATED"), out)
+                self.assertIn("test-without-building id=CREATED port=4242", log)
+                self.assertEqual(log[-2:], ["simctl shutdown CREATED", "simctl delete CREATED"])
+        code, _, log, _ = self.ios("self-hosted", "a failure")
+        self.assertEqual((code, log[-1]), (1, "simctl delete CREATED"))
+
+    def test_ios_retries_once_and_only_when_no_test_started(self):
+        install = "Error Domain=IXErrorDomain Code=13"
+        for failures, expected, runs in (
+            ([install], 0, 2), (["Simulator device failed to launch com.nckrtl.operator.ios.dictationharness."], 0, 2),
+            ([install, install], 65, 2), ([f"{self.started}\n{install}"], 1, 1), ([f"{self.started}\nfailed"], 1, 1), (["other"], 1, 1),
+        ):
+            with self.subTest(failures):
+                code, out, log, _ = self.ios("github-hosted", *failures)
+                self.assertEqual((code, sum(line.startswith("test-without-building") for line in log)), (expected, runs), out)
+                self.assertEqual(log.count("simctl shutdown PRO"), runs - 1)
+                self.assertEqual(sum(line.startswith("build") for line in log), 2)
+                self.assertNotIn("simctl delete PRO", log)
 
 
 class TaskCheckTest(unittest.TestCase):
@@ -664,8 +966,8 @@ class TaskCheckTest(unittest.TestCase):
     def test_entry_dispatches_a_mixed_change_on_darwin(self):
         code, out, log = self.entry("Darwin", {"mac/app/Core/A.swift": "x", "ios/App/A.swift": "x", "server/web/a.php": "x"})
         self.assertEqual(code, 0, out)
-        self.assertIn("xcrun swiftc -parse mac/app/Core/A.swift", log)
-        self.assertIn("xcrun swiftc -parse ios/App/A.swift", log)
+        self.assertIn("xcrun swiftc -parse -swift-version 6 mac/app/Core/A.swift", log)
+        self.assertIn("xcrun swiftc -parse -swift-version 5 ios/App/A.swift", log)
         self.assertIn("swift build --package-path mac/app/Core --scratch-path", log)
         self.assertEqual(log.count("plutil -lint"), 2)
         self.assertNotRegex(log, "composer|php|vp|xcodebuild")
