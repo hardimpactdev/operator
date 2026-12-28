@@ -19,7 +19,6 @@ use App\Http\Controllers\Settings\PasswordController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Settings\TeamController as SettingsTeamController;
-use App\Http\Controllers\Settings\TwoFactorAuthenticationController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\Teams\TeamMemberController;
@@ -69,9 +68,8 @@ Route::middleware(['auth', 'can:operate'])->group(function (): void {
     });
 });
 
+// Keyring's own routes change the email address, password and sign-in methods, and end sessions.
 Route::prefix('settings')->middleware('auth')->group(function (): void {
-    Route::get('two-factor', [TwoFactorAuthenticationController::class, 'show'])->name('two-factor.show')->middleware('verified');
-
     Route::name('settings.')->group(function (): void {
         Route::get('appearance', [AppearanceController::class, 'edit'])->name('appearance.edit');
 
@@ -79,14 +77,12 @@ Route::prefix('settings')->middleware('auth')->group(function (): void {
         Route::redirect('devices', '/devices');
 
         Route::get('password', [PasswordController::class, 'edit'])->name('password.edit');
-        Route::put('password', [PasswordController::class, 'update'])->name('password.update');
 
         Route::get('profile', [ProfileController::class, 'edit'])->name('profile.edit');
         Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
-        Route::delete('profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+        Route::delete('profile', [ProfileController::class, 'destroy'])->name('profile.destroy')->middleware('keyring.fresh:15m');
 
         Route::get('security', [SecurityController::class, 'edit'])->name('security.edit')->middleware('verified');
-        Route::put('security', [SecurityController::class, 'update'])->name('security.update');
 
         Route::get('team', [SettingsTeamController::class, 'edit'])->name('team.edit');
         Route::patch('team', [SettingsTeamController::class, 'update'])->name('team.update');
@@ -124,5 +120,3 @@ Route::prefix('internal')->name('internal.')->middleware(AuthenticateEngine::cla
     Route::post('devices/authenticate', [EngineDevicesController::class, 'authenticate'])->name('devices.authenticate');
     Route::post('devices/usage', [EngineDevicesController::class, 'usage'])->name('devices.usage');
 });
-
-require base_path('vendor/laravel/passkeys/routes/routes.php');

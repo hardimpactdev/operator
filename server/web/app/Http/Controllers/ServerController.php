@@ -29,7 +29,7 @@ class ServerController extends Controller
 
         return inertia('server/Show', [
             'status' => $status,
-            'devices' => TeamController::user($request)->devices()->with('team')
+            'devices' => TeamController::user($request)->pairedDevices()->with('team')
                 ->orderByDesc('last_used_at')->get()
                 ->map(fn (Device $device): array => $device->toSummary())->values(),
             'addresses' => Addresses::for(request()),

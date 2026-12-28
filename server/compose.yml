@@ -17,6 +17,18 @@ services:
       - "${OPERATOR_SERVER_BIND:-127.0.0.1}:12332:12332"
     environment:
       OPERATOR_SERVER_NAME: "${OPERATOR_SERVER_NAME:-}"
+      # The web UI's own URL; passkeys only work on it.
+      APP_URL: "${APP_URL:-http://localhost}"
+      # Outgoing mail (server/README.md "Mail"). `log` sends nothing: mail goes to the container's log.
+      # The ones without a value are only set in the container when they are set here.
+      MAIL_MAILER: "${MAIL_MAILER:-log}"
+      MAIL_FROM_ADDRESS:
+      MAIL_FROM_NAME:
+      MAIL_HOST:
+      MAIL_PORT:
+      MAIL_SCHEME:
+      MAIL_USERNAME:
+      MAIL_PASSWORD:
     volumes:
       - models:/models
       - data:/data

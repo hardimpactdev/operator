@@ -10,7 +10,7 @@ import { email } from "@/routes/password";
 import { login } from "@/routes";
 
 type Props = {
-    status?: string;
+    status?: string | null;
 };
 
 export default function ForgotPassword({ status }: Props) {

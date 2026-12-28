@@ -10,7 +10,7 @@
         "@base-ui/react": "^1.6.0",
         "@inertiajs/react": "3.6.1",
         "@inertiajs/vite": "3.6.1",
-        "@laravel/passkeys": "^0.4.0",
+        "@keyringjs/keyring": "0.8.2",
         "@laravel/vite-plugin-wayfinder": "^0.1.7",
         "@nckrtl/launch-ui": "^0.0.32",
         "@vitejs/plugin-react": "^6.0.5",

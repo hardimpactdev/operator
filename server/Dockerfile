@@ -37,8 +37,10 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu12
  && pip install --no-cache-dir -r requirements.txt
 COPY --from=frankenphp /frankenphp /usr/local/bin/frankenphp
 COPY docker/php docker/artisan /usr/local/bin/
+# Sign-in checks Ed25519 passkeys with sodium; a FrankenPHP build without it must not ship.
+RUN frankenphp php-cli -r 'exit(extension_loaded("sodium") ? 0 : 1);'
 COPY --from=web /web /app/web
-COPY docker/Caddyfile docker/entrypoint.sh docker/prune-devices.sh docker/environment.sh /app/
+COPY docker/Caddyfile docker/entrypoint.sh docker/import-sign-in-methods.sh docker/prune-devices.sh docker/environment.sh /app/
 COPY engine/operator_server ./operator_server
 ENV HF_HOME=/models PYTHONUNBUFFERED=1 HF_HUB_DISABLE_TELEMETRY=1 TRITON_CACHE_DIR=/data/triton
 # The web UI (server/web): state in /data/web, the engine's admin API inside the container.

@@ -1,8 +1,21 @@
 <?php
 
+use App\Actions\Devices\ApproveDevice;
 use App\Actions\Teams\CreateTeam;
+use App\Models\DeviceAuthorization;
 use App\Models\DevicePairing;
 use App\Models\User;
+
+/**
+ * What an app on another device posts: over HTTP and without the browser's cookies. A request the
+ * test makes itself shares its session with the open page, and signs the page out.
+ */
+function postFromDevice(mixed $page, string $path, array $body): array
+{
+    $request = json_encode(['method' => 'POST', 'credentials' => 'omit', 'headers' => ['Content-Type' => 'application/json', 'Accept' => 'application/json'], 'body' => json_encode($body)]);
+
+    return $page->script("fetch('{$path}', {$request}).then((response) => response.json())");
+}
 
 it('approves a device sign-in in the browser', function () {
     $user = User::factory()->create();
@@ -41,13 +54,13 @@ it('shows new data without a refresh', function () {
     $team = app(CreateTeam::class)->handle($user, 'Acme');
     $this->actingAs($user);
 
-    $page = visit('/devices')->assertDontSee("Nick's iPad");
+    $page = visit('/devices')->assertDontSee('iPad');
 
-    $codes = $this->postJson('/api/devices/authorize', ['name' => "Nick's iPad", 'platform' => 'ios', 'device_key' => 'browser-test-device-3'])->json();
-    $this->post("/device/{$codes['user_code']}/approve", ['team_id' => $team->id]);
+    $codes = postFromDevice($page, '/api/devices/authorize', ['name' => 'iPad', 'platform' => 'ios', 'device_key' => 'browser-test-device-3']);
+    app(ApproveDevice::class)->handle(DeviceAuthorization::where('user_code', $codes['user_code'])->firstOrFail(), $user, $team);
 
     $page->wait(11)
-        ->assertSee("Nick's iPad")
+        ->assertSee('iPad')
         ->assertNoJavaScriptErrors();
 });
 
@@ -82,10 +95,10 @@ it('shows the server-generated pairing QR and the phone handoff', function () {
     $page->assertNoJavaScriptErrors();
     $pairing = DevicePairing::latest('id')->firstOrFail();
     visit('/pair#code='.$pairing->code)->assertSee('Open Operator')->assertNoJavaScriptErrors();
-    $this->postJson('/api/devices/pair', [
+    expect(postFromDevice($page, '/api/devices/pair', [
         'code' => $pairing->code, 'name' => 'QR iPhone', 'platform' => 'ios',
         'device_key' => 'browser-qr-iphone-key',
-    ])->assertSuccessful();
+    ]))->toHaveKey('token');
     $page->wait(4)->assertSee('Named QR iPhone is connected')->assertNoJavaScriptErrors();
     visit('/devices')->assertSee('Named QR iPhone');
 });

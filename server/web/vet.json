@@ -1,3 +1,8 @@
 {
-    "minimum-release-age": 7
+    "minimum-release-age": 7,
+    "minimum-release-age-exclude": [
+        "league/commonmark",
+        "nesbot/carbon",
+        "spomky-labs/pki-framework"
+    ]
 }

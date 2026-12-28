@@ -82,6 +82,6 @@ it('shows your devices and opens the device pairing flow', function () {
         ->click('Generate QR code')->assertSee('Scan this QR code')
         ->assertNoJavaScriptErrors();
 
-    visit('/server')->click('View all')->assertSee('Where you are signed in')
+    visit('/server')->click('View all')->assertSee('The Operator apps signed in to your account')
         ->assertSee('My Mac')->assertNoJavaScriptErrors();
 });

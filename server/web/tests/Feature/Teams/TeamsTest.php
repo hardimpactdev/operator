@@ -151,6 +151,46 @@ it('signs up from an invitation into the team, with the email verified', functio
         ->and($tim->teamRole($team))->toBe(TeamRole::Admin)
         ->and($tim->personalTeam())->not->toBeNull()
         ->and($invitation->fresh()->accepted_at)->not->toBeNull();
+
+    // No verification email is needed, so the login page says to log in, and that works at once.
+    $this->assertGuest();
+    $this->get('/login')->assertInertia(fn (Assert $page) => $page->where('flash.joiningTeam', 'Acme'));
+    $this->post('/login', ['email' => 'tim@example.com', 'password' => 'a-long-password-1'])->assertRedirect('/dashboard');
+    $this->assertAuthenticatedAs($tim);
+});
+
+it('does not say at sign-up that an invited address already has an account', function () {
+    Notification::fake();
+    $owner = User::factory()->create();
+    $team = teamWith($owner);
+    $tim = User::factory()->create(['email' => 'tim@example.com']);
+    $invitation = invite($team, $owner, 'tim@example.com');
+
+    $this->post('/register', [
+        'name' => 'Tim', 'email' => 'tim@example.com', 'password' => 'a-long-password-1',
+        'password_confirmation' => 'a-long-password-1', 'invitation' => $invitation->code,
+    ])->assertRedirect('/login')->assertSessionHasNoErrors();
+
+    $this->get('/login')->assertInertia(fn (Assert $page) => $page->where('flash.joiningTeam', 'Acme'));
+    expect($tim->belongsToTeam($team))->toBeFalse()
+        ->and($invitation->fresh()->accepted_at)->toBeNull();
+});
+
+it('refuses an invitation that expired, was used or never existed at sign-up', function () {
+    $owner = User::factory()->create();
+    $team = teamWith($owner);
+    $expired = invite($team, $owner, 'tim@example.com');
+    $expired->update(['expires_at' => now()->subMinute()]);
+    $used = invite($team, $owner, 'tim@example.com');
+    $used->update(['accepted_at' => now()]);
+
+    foreach ([$expired->code, $used->code, 'unknown'] as $code) {
+        $this->post('/register', [
+            'name' => 'Tim', 'email' => 'tim@example.com', 'password' => 'a-long-password-1',
+            'password_confirmation' => 'a-long-password-1', 'invitation' => $code,
+        ])->assertSessionHasErrors('email');
+    }
+    expect(User::where('email', 'tim@example.com')->exists())->toBeFalse();
 });
 
 it('refuses an invitation for another email address at sign-up', function () {

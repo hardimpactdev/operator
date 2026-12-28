@@ -38,6 +38,11 @@ it('signs up from an invitation link into the team', function () {
         ->type('password', 'a-long-password-1')
         ->type('password_confirmation', 'a-long-password-1')
         ->click('[data-test="join-team"]')
+        ->assertPathIs('/login')
+        ->assertSee('Log in to start in Acme.')
+        ->type('email', 'tim@example.com')
+        ->type('password', 'a-long-password-1')
+        ->click('[data-test="login-button"]')
         ->assertPathIs('/dashboard')
         ->assertSee('Acme')
         ->assertNoJavaScriptErrors();

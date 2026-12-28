@@ -103,10 +103,10 @@ it('allows ten devices per user, but restores a known device', function () {
 
     $codes = requestSignIn('device-key-number-11');
     $this->actingAs($user)->post("/device/{$codes['user_code']}/approve", ['team_id' => $team->id])->assertSessionHasErrors('device');
-    expect($user->devices()->count())->toBe(Device::LIMIT);
+    expect($user->pairedDevices()->count())->toBe(Device::LIMIT);
 
     signInDevice($user, $team, 'device-key-number-3');
-    expect($user->devices()->count())->toBe(Device::LIMIT);
+    expect($user->pairedDevices()->count())->toBe(Device::LIMIT);
 });
 
 it('signs out from the device and comes back with its usage on the next sign-in', function () {
@@ -219,3 +219,22 @@ it('rate limits device approval page and decisions', function (string $method, s
     'approve' => ['POST', '/device/AAAA-BBBB/approve'],
     'deny' => ['POST', '/device/AAAA-BBBB/deny'],
 ]);
+
+it('keeps paired devices and trusted browsers apart', function () {
+    $user = User::factory()->create();
+    $team = app(CreateTeam::class)->handle($user, 'Acme');
+    $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect('/dashboard');
+    $codes = $this->postJson('/api/devices/authorize', ['name' => 'My Mac', 'platform' => 'mac', 'device_key' => 'device-key-separate-1'])->json();
+    $this->post("/device/{$codes['user_code']}/approve", ['team_id' => $team->id])->assertRedirect();
+    $token = $this->postJson('/api/devices/token', ['device_code' => $codes['device_code']])->assertOk()->json('token');
+
+    // The browser is Keyring's, the app is not.
+    expect($user->devices()->count())->toBe(1)
+        ->and($user->pairedDevices()->pluck('name')->all())->toBe(['My Mac'])
+        ->and($this->getJson(route('keyring.devices.index'))->assertOk()->json('devices.*.name'))->toHaveCount(1)->not->toContain('My Mac');
+    $this->get('/devices')->assertInertia(fn (Assert $page) => $page->has('devices', 1)->where('devices.0.name', 'My Mac'));
+
+    // Forgetting every browser leaves the app signed in.
+    $this->deleteJson(route('keyring.devices.destroy', $user->devices()->sole()->id))->assertOk();
+    $this->withToken($token)->getJson('/api/devices/me')->assertOk()->assertJson(['device' => ['name' => 'My Mac']]);
+});

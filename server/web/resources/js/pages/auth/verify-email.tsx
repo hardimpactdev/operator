@@ -4,7 +4,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { send } from "@/routes/verification";
 
 type Props = {
-    status?: string;
+    status?: string | null;
 };
 
 export default function VerifyEmail({ status }: Props) {
@@ -15,11 +15,7 @@ export default function VerifyEmail({ status }: Props) {
             <div className="space-y-6 text-center text-sm text-muted-foreground">
                 <p>Please verify your email address by clicking the link we sent you.</p>
 
-                {status === "verification-link-sent" && (
-                    <p className="font-medium text-green-600">
-                        A new verification link has been sent to your email address.
-                    </p>
-                )}
+                {status && <p className="font-medium text-green-600">{status}</p>}
 
                 <Form action={send()}>
                     {({ processing }) => (

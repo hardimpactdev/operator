@@ -59,13 +59,13 @@ export default function DevicesIndex({ devices, stats, idleDays, now, pairing }:
         <>
             <Head title="Devices" />
             <PageHeader
-                title="Devices"
+                title="Paired devices"
                 actions={
                     <Button onClick={() => setAdding(true)} data-test="add-device">
                         <Plus /> Add device
                     </Button>
                 }
-                description={`Where you are signed in, and how much you dictated on each. A device unused for ${idleDays} days is signed out.`}
+                description={`The Operator apps signed in to your account, and how much you dictated on each. One unused for ${idleDays} days is signed out. Browsers are in Settings, under Security.`}
             />
 
             <div className="grid gap-3 px-4 pt-5 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">

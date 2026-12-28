@@ -132,9 +132,54 @@ In the image it needs no settings. Outside the image (development) it reads `OPE
 and `OPERATOR_ADDRESS_OPERATOR`, `OPERATOR_ADDRESS_OPENAI`, `OPERATOR_ADDRESS_DICTION_GATEWAY` for the addresses
 it shows (`OPERATOR_ADDRESSES_FROM_REQUEST=true`, set in the image, fills unset Operator and OpenAI
 addresses from the host the browser used). Accounts: anyone can sign up (each account gets a personal team; an invitation link joins a
-team, Settings → Team). Owners and admins can invite members to their current team, including a personal team. Operators see the engine (Server) and its clients; make one with
-`php artisan app:user <email> --name=<name>` (prints a password; run it again to reset). Design:
+team, Settings → Team). A new account signs in once its address is verified, which needs outgoing mail (below);
+an invited one is verified already. Owners and admins can invite members to their current team, including a personal team. Operators see the engine (Server) and its clients; make one with
+`php artisan app:user <email> --name=<name>` (prints a password; run it again to reset it and sign that user
+out everywhere; a second factor stays). Design:
 `docs/platform.md`. Checks: `composer --working-dir=server/web check`.
+
+**Sign-in** (`server/web`, [Keyring](https://github.com/keyringauth/keyring)): passwords, authenticator apps,
+passkeys and recovery codes; a second factor is optional. Settings → Security also lists sessions and
+trusted browsers. Those are browsers: the Operator apps are paired devices, on the Devices page, and
+stay signed in when a browser session ends. Set `APP_URL` to the URL people open: passkeys only work on it.
+A daily job in the container removes ended sessions and old security events.
+
+**Mail**: verification links, password resets, security notices and invitations are emailed. The image's
+default, `MAIL_MAILER=log`, sends nothing and writes them, links included, to the container's log. For real mail set these
+next to `compose.yml` in `.env`, or in the environment, and start the container again:
+
+```sh
+APP_URL=https://operator.example.com
+MAIL_MAILER=smtp
+MAIL_HOST=smtp.example.com
+MAIL_PORT=587
+MAIL_USERNAME=operator
+MAIL_PASSWORD=…
+MAIL_FROM_ADDRESS=operator@example.com
+MAIL_FROM_NAME="Operator Server"
+# MAIL_SCHEME=smtps   # TLS from the start; port 465 uses it by itself
+```
+
+**Sign-in import**: the first start of a release with Keyring copies the sign-in methods of the release before it
+(`docker/import-sign-in-methods.sh`), after the migrations and before the web UI starts: a dry run, the
+import, then it clears the sessions, so everyone signs in again. The reports are `/data/web/sign-in-import/dry-run.txt`
+and `import.txt`. Success writes `/data/web/sign-in-methods-imported`, and later starts skip the import. Never delete that
+file: a second import can bring back a passkey its user removed. Back up `/data/web` before this
+start. When something cannot be imported the container stops, engine included, and says why in its log
+(Docker's restart policy tries again, so stop it first):
+
+- "will be refused at sign in" for RS256: add `'webauthn' => ['algorithms' => ['ES256', 'EdDSA', 'RS256']]`
+  to `web/config/keyring.php`, build the image again and start it.
+- "can't be decrypted": `/data/web/app-key` is not the key the old release used. Put that one back.
+- "an earlier import left this out": a start was interrupted during the import. Nobody has signed in
+  since, so empty the table and start again.
+
+Also empty the table before you go back to the old image after a failed start. Once people have signed in on the new
+release, do not go back: the old one still has the sign-in methods they removed.
+
+```sh
+docker compose run --rm operator-server python -c "import sqlite3; db = sqlite3.connect('/data/web/database.sqlite'); db.execute('delete from keyring_authenticators'); db.commit()"
+```
 
 **Devices**: Add device opens a modal where you name the iPhone and generate a single-use
 QR code for the current user and team, valid

@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
+use Keyring\Facades\Keyring;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -59,7 +60,11 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'newToken' => fn () => $request->session()->get('newToken'),
                 'toast' => fn () => $request->session()->get('toast'),
+                // The team a new account from an invitation starts in (CreateNewUser).
+                'joiningTeam' => fn () => $request->session()->get('joiningTeam'),
             ],
+            // What Keyring just did, such as a confirmed email address.
+            'statusMessage' => fn (): ?string => Keyring::statusMessage($request->session()->get('status')),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
 

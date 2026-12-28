@@ -1,15 +1,16 @@
-import { REGEXP_ONLY_DIGITS } from "input-otp";
+import type { Answer } from "@keyringjs/keyring/headless";
+import { useChallenge } from "@keyringjs/keyring/react-headless";
 import {
     createContext,
-    type FormEvent,
     type ReactNode,
     useCallback,
     useContext,
+    useEffect,
     useRef,
     useState,
 } from "react";
+import { ChallengeFactor, challengeFactors } from "@/components/challenge-factors";
 import InputError from "@/components/input-error";
-import PasswordInput from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -19,238 +20,132 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { OTP_MAX_LENGTH } from "@/hooks/use-two-factor-auth";
-import { type ConfirmationType, runConfirmAction } from "@/lib/confirm-action";
+import {
+    ConfirmationError,
+    type ConfirmationGate,
+    type ConfirmedRoute,
+    createConfirmationGate,
+    sendConfirmed,
+} from "@/lib/confirm-action";
 
-type ConfirmSensitiveAction = <T>(action: () => Promise<T>) => Promise<T>;
+type Send = (route: ConfirmedRoute, body?: Record<string, unknown>) => Promise<Answer>;
 
-type ActionConfirmationContextValue = {
-    confirmSensitiveAction: ConfirmSensitiveAction;
-};
+const ActionConfirmationContext = createContext<Send | null>(null);
 
-class ActionConfirmationCancelledError extends Error {
-    constructor() {
-        super("Action confirmation was cancelled.");
-        this.name = "ActionConfirmationCancelledError";
-    }
-}
+function ConfirmationChallenge({ gate }: { gate: ConfirmationGate }) {
+    const challenge = useChallenge("confirm", challengeFactors, { navigate: gate.answered });
+    const expiresAt = challenge.props?.expiresAt;
 
-const ActionConfirmationContext = createContext<ActionConfirmationContextValue | null>(null);
-
-type PendingConfirmation = {
-    resolve: () => void;
-    reject: (error: Error) => void;
-};
-
-const getCsrfHeader = (): Record<string, string> => {
-    const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
-
-    if (token) {
-        return { "X-CSRF-TOKEN": token };
-    }
-
-    const cookie = document.cookie
-        .split("; ")
-        .find((value) => value.startsWith("XSRF-TOKEN="))
-        ?.slice("XSRF-TOKEN=".length);
-
-    return cookie ? { "X-XSRF-TOKEN": decodeURIComponent(cookie) } : {};
-};
-
-const getError = async (response: Response, field: "password" | "code"): Promise<string> => {
-    try {
-        const payload = await response.json();
-        const fieldErrors = payload?.errors?.[field];
-
-        if (Array.isArray(fieldErrors) && typeof fieldErrors[0] === "string") {
-            return fieldErrors[0];
+    useEffect(() => {
+        if (expiresAt) {
+            gate.showing(expiresAt);
         }
-
-        if (typeof payload?.message === "string") {
-            return payload.message;
-        }
-    } catch {
-        // Fall through to the generic message below.
-    }
-
-    return field === "password"
-        ? "Unable to confirm your password."
-        : "Unable to confirm your authentication code.";
-};
-
-const normalizeAuthenticationCode = (value: string): string => value.replace(/\D/g, "");
-
-export function ActionConfirmationProvider({ children }: { children: ReactNode }) {
-    const pendingConfirmation = useRef<PendingConfirmation | null>(null);
-    const [confirmationType, setConfirmationType] = useState<ConfirmationType | null>(null);
-    const [password, setPassword] = useState("");
-    const [code, setCode] = useState("");
-    const [error, setError] = useState<string | null>(null);
-    const [processing, setProcessing] = useState(false);
-
-    const open = confirmationType !== null;
-    const isTwoFactorConfirmation = confirmationType === "two-factor";
-
-    const resetDialog = () => {
-        setPassword("");
-        setCode("");
-        setError(null);
-        setProcessing(false);
-    };
-
-    const requestConfirmation = useCallback((type: ConfirmationType): Promise<void> => {
-        resetDialog();
-        setConfirmationType(type);
-
-        return new Promise((resolve, reject) => {
-            pendingConfirmation.current = { resolve, reject };
-        });
-    }, []);
-
-    const confirmSensitiveAction = useCallback<ConfirmSensitiveAction>(
-        (action) => runConfirmAction(action, requestConfirmation),
-        [requestConfirmation],
-    );
-
-    const closeDialog = () => {
-        pendingConfirmation.current?.reject(new ActionConfirmationCancelledError());
-        pendingConfirmation.current = null;
-        setConfirmationType(null);
-        resetDialog();
-    };
-
-    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-
-        if (!confirmationType) {
-            return;
-        }
-
-        setProcessing(true);
-        setError(null);
-
-        const field = isTwoFactorConfirmation ? "code" : "password";
-        const response = await fetch(
-            isTwoFactorConfirmation
-                ? "/auth/two-factor-authentication/confirm"
-                : "/confirm-password",
-            {
-                method: "POST",
-                headers: {
-                    Accept: "application/json",
-                    "Content-Type": "application/json",
-                    ...getCsrfHeader(),
-                },
-                credentials: "same-origin",
-                body: JSON.stringify(isTwoFactorConfirmation ? { code } : { password }),
-            },
-        );
-
-        if (!response.ok) {
-            setError(await getError(response, field));
-            setProcessing(false);
-
-            return;
-        }
-
-        pendingConfirmation.current?.resolve();
-        pendingConfirmation.current = null;
-        setConfirmationType(null);
-        resetDialog();
-    };
+    }, [gate, expiresAt]);
 
     return (
-        <ActionConfirmationContext.Provider value={{ confirmSensitiveAction }}>
+        <>
+            {challenge.props && <ChallengeFactor challenge={challenge} />}
+            {!challenge.props && challenge.loading && <Spinner className="mx-auto" />}
+            {challenge.error && <InputError message={challenge.error} />}
+        </>
+    );
+}
+
+/**
+ * Asks the user to confirm it's them, in a dialog, when a sensitive action
+ * needs it. Send those actions with `useConfirmedAction()`. An Inertia visit
+ * would be redirected to the confirm page and lose its body.
+ */
+export function ActionConfirmationProvider({ children }: { children: ReactNode }) {
+    const [open, setOpen] = useState(false);
+    const [gate] = useState(() => createConfirmationGate(setOpen));
+    const send = useCallback<Send>(
+        (route, body) => sendConfirmed(route, body, gate.request),
+        [gate],
+    );
+
+    // Leaving the page ends whatever still waits for an answer.
+    useEffect(() => () => gate.cancel(), [gate]);
+
+    return (
+        <ActionConfirmationContext.Provider value={send}>
             {children}
 
-            <Dialog open={open} onOpenChange={(isOpen) => !isOpen && closeDialog()}>
+            <Dialog open={open} onOpenChange={(isOpen) => !isOpen && gate.cancel()}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>
-                            {isTwoFactorConfirmation
-                                ? "Confirm authentication code"
-                                : "Confirm password"}
-                        </DialogTitle>
+                        <DialogTitle>Confirm it's you</DialogTitle>
                         <DialogDescription>
-                            {isTwoFactorConfirmation
-                                ? "Enter the authentication code from your authenticator app to continue this action."
-                                : "Confirm your password to continue this action."}
+                            This is a sensitive action, so please confirm it's you to continue.
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={handleSubmit} className="grid gap-4">
-                        {isTwoFactorConfirmation ? (
-                            <div className="flex flex-col items-center justify-center gap-3 text-center">
-                                <Label htmlFor="confirm-action-code" className="sr-only">
-                                    Authentication code
-                                </Label>
-                                <InputOTP
-                                    id="confirm-action-code"
-                                    maxLength={OTP_MAX_LENGTH}
-                                    value={code}
-                                    onChange={(value) =>
-                                        setCode(normalizeAuthenticationCode(value))
-                                    }
-                                    disabled={processing}
-                                    pattern={REGEXP_ONLY_DIGITS}
-                                    autoFocus
-                                >
-                                    <InputOTPGroup>
-                                        {Array.from({ length: OTP_MAX_LENGTH }).map((_, index) => (
-                                            <InputOTPSlot key={index} index={index} />
-                                        ))}
-                                    </InputOTPGroup>
-                                </InputOTP>
-                                <InputError message={error ?? undefined} />
-                            </div>
-                        ) : (
-                            <div className="grid gap-2">
-                                <Label htmlFor="confirm-action-password">Password</Label>
-                                <PasswordInput
-                                    id="confirm-action-password"
-                                    value={password}
-                                    onChange={(event) => setPassword(event.target.value)}
-                                    autoComplete="current-password"
-                                    autoFocus
-                                    required
-                                />
-                                <InputError message={error ?? undefined} />
-                            </div>
-                        )}
+                    {open && <ConfirmationChallenge gate={gate} />}
 
-                        <DialogFooter>
-                            <Button type="button" variant="outline" onClick={closeDialog}>
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={
-                                    processing ||
-                                    (isTwoFactorConfirmation
-                                        ? code.length !== OTP_MAX_LENGTH
-                                        : password.length === 0)
-                                }
-                            >
-                                {processing && <Spinner />}
-                                {isTwoFactorConfirmation ? "Confirm code" : "Confirm password"}
-                            </Button>
-                        </DialogFooter>
-                    </form>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={gate.cancel}>
+                            Cancel
+                        </Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
         </ActionConfirmationContext.Provider>
     );
 }
 
-export function useActionConfirmation() {
-    const context = useContext(ActionConfirmationContext);
+const NO_ANSWER = "We couldn't reach the server. Check your connection and reload the page.";
 
-    if (!context) {
-        throw new Error("useActionConfirmation must be used within ActionConfirmationProvider.");
+/**
+ * The state of one sensitive action. `run()` resolves to the answer when it
+ * worked and to null otherwise, with the reason in `errors` or `error`.
+ */
+export function useConfirmedAction() {
+    const send = useContext(ActionConfirmationContext);
+    const running = useRef(false);
+    const [processing, setProcessing] = useState(false);
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const [error, setError] = useState<string | null>(null);
+
+    if (!send) {
+        throw new Error("useConfirmedAction must be used within ActionConfirmationProvider.");
     }
 
-    return context;
+    const reset = () => {
+        setErrors({});
+        setError(null);
+    };
+
+    const run: (...request: Parameters<Send>) => Promise<Answer | null> = async (route, body) => {
+        if (running.current) {
+            return null;
+        }
+
+        running.current = true;
+        setProcessing(true);
+        reset();
+
+        try {
+            const answer = await send(route, body);
+
+            if (answer.ok) {
+                return answer;
+            }
+
+            setErrors(answer.errors);
+
+            if (Object.keys(answer.errors).length === 0) {
+                setError(answer.message);
+            }
+        } catch (caught) {
+            setError(caught instanceof ConfirmationError ? caught.message : NO_ANSWER);
+        } finally {
+            running.current = false;
+            setProcessing(false);
+        }
+
+        return null;
+    };
+
+    return { run, reset, processing, errors, error, setError };
 }

@@ -4,59 +4,66 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Assert;
+use Keyring\Models\Authenticator;
 
-test('reset password link screen can be rendered', function () {
-    $response = $this->get('/forgot-password');
+const RESET_PASSWORD = 'seven purple kettles hum';
 
-    $response->assertStatus(200);
-});
+beforeEach(fn () => Notification::fake());
 
-test('reset password link can be requested', function () {
-    Notification::fake();
+function resetToken(User $user): string
+{
+    test()->post('/forgot-password', ['email' => $user->email])->assertSessionHas('status', 'reset-link-sent');
 
+    return Notification::sent($user, ResetPassword::class)->sole()->token;
+}
+
+function resetPassword(User $user, string $token, string $password = RESET_PASSWORD)
+{
+    return test()->post('/reset-password', ['token' => $token, 'email' => $user->email, 'password' => $password, 'password_confirmation' => $password]);
+}
+
+it('renders the pages', function (): void {
     $user = User::factory()->create();
 
-    $this->post('/forgot-password', ['email' => $user->email]);
-
-    Notification::assertSentTo($user, ResetPassword::class);
+    $this->get('/forgot-password')->assertOk()->assertInertia(fn (Assert $page) => $page->component('auth/forgot-password'));
+    $this->get(route('password.reset', ['token' => resetToken($user), 'email' => $user->email]))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('auth/reset-password')->where('email', $user->email));
 });
 
-test('reset password screen can be rendered', function () {
-    Notification::fake();
+it('resets the password without signing in, and verifies the address', function (): void {
+    $user = User::factory()->unverified()->create();
 
-    $user = User::factory()->create();
+    resetPassword($user, resetToken($user))->assertSessionHasNoErrors()->assertRedirect(route('login'));
 
-    $this->post('/forgot-password', ['email' => $user->email]);
-
-    Notification::assertSentTo($user, ResetPassword::class, function ($notification) {
-        $response = $this->get('/reset-password/'.$notification->token);
-
-        $response->assertStatus(200);
-
-        return true;
-    });
+    $this->assertGuest();
+    expect(Hash::check(RESET_PASSWORD, $user->fresh()->password))->toBeTrue()
+        ->and($user->fresh()->hasVerifiedEmail())->toBeTrue();
 });
 
-test('password can be reset with valid token', function () {
-    Notification::fake();
+it('keeps asking for the second factor after a reset', function (): void {
+    $user = User::factory()->create();
+    Authenticator::factory()->totp()->established()->for($user, 'authenticatable')->create();
 
+    resetPassword($user, resetToken($user))->assertSessionHasNoErrors();
+    $this->post('/login', ['email' => $user->email, 'password' => RESET_PASSWORD])->assertRedirect(route('keyring.login.challenge'));
+
+    $this->assertGuest();
+});
+
+it('refuses a wrong token and a short password', function (): void {
     $user = User::factory()->create();
 
-    $this->post('/forgot-password', ['email' => $user->email]);
+    resetPassword($user, 'wrong')->assertSessionHasErrors('email');
+    resetPassword($user, resetToken($user), 'too-short')->assertSessionHasErrors('password');
 
-    Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user) {
-        $response = $this->post('/reset-password', [
-            'token' => $notification->token,
-            'email' => $user->email,
-            'password' => 'password',
-            'password_confirmation' => 'password',
-        ]);
+    expect(Hash::check('password', $user->fresh()->password))->toBeTrue();
+});
 
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect(route('login'));
+it('answers the same for an unknown address', function (): void {
+    $this->post('/forgot-password', ['email' => 'nobody@example.com'])->assertSessionHas('status', 'reset-link-sent')->assertSessionHasNoErrors();
 
-        return true;
-    });
+    Notification::assertNothingSent();
 });

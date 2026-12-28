@@ -3,85 +3,60 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Assert;
+use Keyring\Changes\EmailChanges;
+use Keyring\Exceptions\ProtectedAttributeException;
+use Keyring\Models\Authenticator;
 
-test('profile page is displayed', function () {
+it('saves the name', function (): void {
     $user = User::factory()->create();
 
-    $response = $this
-        ->actingAs($user)
-        ->get('/settings/profile');
+    $this->actingAs($user)->patch('/settings/profile', ['name' => 'Test User'])->assertSessionHasNoErrors()->assertRedirect('/settings/profile');
 
-    $response->assertOk();
+    expect($user->fresh())->name->toBe('Test User')->email_verified_at->not->toBeNull();
 });
 
-test('profile information can be updated', function () {
-    $user = User::factory()->create();
+it('refuses to write the email address directly', function (): void {
+    $user = User::factory()->create(['name' => 'Before', 'email' => 'before@example.com']);
 
-    $response = $this
-        ->actingAs($user)
-        ->patch('/settings/profile', [
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+    $this->actingAs($user)->patch('/settings/profile', ['name' => 'After', 'email' => 'after@example.com'])->assertSessionHasErrors('email');
+    expect($user->fresh())->name->toBe('Before')->email->toBe('before@example.com');
 
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect('/settings/profile');
-
-    $user->refresh();
-
-    $this->assertSame('Test User', $user->name);
-    $this->assertSame('test@example.com', $user->email);
-    $this->assertNull($user->email_verified_at);
+    expect(fn () => $user->update(['email' => 'after@example.com']))->toThrow(ProtectedAttributeException::class);
 });
 
-test('email verification status is unchanged when the email address is unchanged', function () {
-    $user = User::factory()->create();
+it('keeps a new email address pending until it is confirmed, and can cancel it', function (): void {
+    Notification::fake();
+    $user = User::factory()->create(['email' => 'old@example.com']);
+    $pending = fn () => app(EmailChanges::class)->pending($user);
+    $this->actingAs($user);
 
-    $response = $this
-        ->actingAs($user)
-        ->patch('/settings/profile', [
-            'name' => 'Test User',
-            'email' => $user->email,
-        ]);
+    $this->postJson('/user/email', ['email' => 'new@example.com'])->assertStatus(423);
+    expect($pending())->toBeNull();
 
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect('/settings/profile');
+    $this->freshAt(now())->postJson('/user/email', ['email' => 'new@example.com'])->assertOk()->assertJson(['status' => 'email-change-requested']);
+    expect($user->fresh()->email)->toBe('old@example.com');
+    $this->get('/settings/profile')->assertInertia(fn (Assert $page) => $page
+        ->component('settings/profile')->where('pendingEmail.email', 'new@example.com')->where('pendingEmail.confirmed', false));
 
-    $this->assertNotNull($user->refresh()->email_verified_at);
+    $this->freshAt(now()->subHour())->deleteJson('/user/email')->assertStatus(423);
+    expect($pending())->not->toBeNull();
+    $this->freshAt(now())->deleteJson('/user/email')->assertOk()->assertJson(['status' => 'email-change-cancelled']);
+    expect($pending())->toBeNull()->and($user->fresh()->email)->toBe('old@example.com');
+    $this->get('/settings/profile')->assertInertia(fn (Assert $page) => $page->where('pendingEmail', null));
 });
 
-test('user can delete their account', function () {
+it('deletes the account only after a confirmation', function (): void {
     $user = User::factory()->create();
+    Authenticator::factory()->emailCode()->for($user, 'authenticatable')->unconfirmed()->create();
 
-    $response = $this
-        ->actingAs($user)
-        ->delete('/settings/profile', [
-            'password' => 'password',
-        ]);
+    $this->actingAs($user)->deleteJson('/settings/profile')->assertStatus(423);
+    $this->assertModelExists($user);
 
-    $response
-        ->assertSessionHasNoErrors()
-        ->assertRedirect('/');
-
+    $this->postJson(route('keyring.confirm.verify', 'password'), ['password' => 'password'])->assertOk();
+    $this->deleteJson('/settings/profile')->assertOk()->assertJson(['redirect' => url('/')]);
     $this->assertGuest();
-    $this->assertNull($user->fresh());
-});
-
-test('correct password must be provided to delete account', function () {
-    $user = User::factory()->create();
-
-    $response = $this
-        ->actingAs($user)
-        ->from('/settings/profile')
-        ->delete('/settings/profile', [
-            'password' => 'wrong-password',
-        ]);
-
-    $response
-        ->assertSessionHasErrors('password')
-        ->assertRedirect('/settings/profile');
-
-    $this->assertNotNull($user->fresh());
+    $this->assertModelMissing($user);
+    $this->assertDatabaseEmpty('keyring_authenticators');
 });
