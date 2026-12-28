@@ -187,7 +187,7 @@ class PlanTest(unittest.TestCase):
     def github(self):
         selected = {suite for suite in SUITES if self.pr_outputs[suite] == "run"}
         results = {name: "success" for name in plan.GATE_JOBS}
-        results.update({job: "success" if suite in selected else "skipped" for suite, job in plan.SUITE_JOBS.items()})
+        results.update({job: "success" if suite in selected else "skipped" for suite, jobs in plan.SUITE_JOBS.items() for job in jobs})
         results.update({plan.SIGNING_JOB: "skipped", plan.EVIDENCE_JOB + self.pr_outputs["evidence"]: "success"})
         self.run = {
             "id": 100, "workflow_id": 9, "path": plan.WORKFLOW, "event": "pull_request", "head_sha": self.head,
@@ -355,10 +355,13 @@ class PlanTest(unittest.TestCase):
                 [item.update(run_attempt=2) for item in self.jobs["jobs"]]),
             "failed suite": lambda: job("Mac suite").update(conclusion="failure"),
             "skipped suite": lambda: job("Mac suite").update(conclusion="skipped"),
+            "failed session checks": lambda: job("Mac session checks").update(conclusion="failure"),
+            "skipped session checks": lambda: job("Mac session checks").update(conclusion="skipped"),
+            "no session checks": lambda: (self.jobs["jobs"].remove(job("Mac session checks")), self.jobs.update(total_count=11)),
             "failed gate": lambda: job("Required checks").update(conclusion="failure"),
             "unselected suite ran": lambda: job("iOS suite").update(conclusion="success"),
-            "missing job": lambda: self.jobs.update(total_count=10, jobs=self.jobs["jobs"][1:]),
-            "incomplete job list": lambda: self.jobs.update(total_count=12),
+            "missing job": lambda: self.jobs.update(total_count=11, jobs=self.jobs["jobs"][1:]),
+            "incomplete job list": lambda: self.jobs.update(total_count=13),
             "duplicate job": lambda: self.jobs["jobs"].append(dict(job("Mac suite"))),
             "job of another run": lambda: job("Mac suite").update(run_id=99),
             "unknown job": lambda: self.jobs["jobs"].append({**job("Mac suite"), "name": "Extra"}),
@@ -484,15 +487,16 @@ class WorkflowTest(unittest.TestCase):
             name = plan.REQUIRED_JOBS[suite]
             self.assertEqual(len(re.findall(rf'(?m)^    name: "?{re.escape(name)}"?$', CI)), 1, name)
             text = job(gate)
-            self.assertIn(f'    name: "{name}"\n    if: always()\n    needs: [plan, {suite}-suite]\n    runs-on: ubuntu-24.04\n', text)
-            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ needs.{suite}-suite.result }}}}",
+            jobs = f"{suite}-suite, mac-session" if suite == "mac" else f"{suite}-suite"
+            self.assertIn(f'    name: "{name}"\n    if: always()\n    needs: [plan, {jobs}]\n    runs-on: ubuntu-24.04\n', text)
+            for value in (f"DECISION: ${{{{ needs.plan.outputs.{suite} }}}}", f"SUITE_RESULT: ${{{{ needs.{suite}-suite.result ",
                           "PLAN_RESULT: ${{ needs.plan.result }}", "permissions: {}"):
                 self.assertIn(value, text)
             self.assertEqual(script(gate), script("mac-tests"))
 
     def test_names_match_the_planner(self):
         names = set(re.findall(r'(?m)^    name: "?(.+?)"?$', CI))
-        self.assertEqual(names, {*plan.GATE_JOBS, *plan.SUITE_JOBS.values(), plan.SIGNING_JOB,
+        self.assertEqual(names, {*plan.GATE_JOBS, *(name for names in plan.SUITE_JOBS.values() for name in names), plan.SIGNING_JOB,
                                  plan.EVIDENCE_JOB + "${{ needs.plan.outputs.evidence }}"})
         self.assertLessEqual(len(plan.EVIDENCE_JOB) + 64, 100)
 
@@ -516,6 +520,32 @@ class WorkflowTest(unittest.TestCase):
         for suite in ("mac", "ios"):
             self.assertIn("&& needs.plan.outputs.design_kit != ''\n", job(f"{suite}-suite"))
             self.assertIn("repository: hardimpactdev/design-kit\n          ref: ${{ needs.plan.outputs.design_kit }}\n", job(f"{suite}-suite"))
+
+    def test_mac_check_requires_both_mac_jobs(self):
+        expression = re.search(r"SUITE_RESULT: \$\{\{(.+)\}\}", job("mac-tests"))[1]
+        results = ("success", "failure", "cancelled", "skipped")
+        for suite, session in itertools.product(results, repeat=2):
+            combined = evaluate(expression, needs={"mac-suite": {"result": suite}, "mac-session": {"result": session}})
+            for decision, accepted in (("run", "success"), ("skip", "skipped"), ("reuse", "skipped")):
+                with self.subTest(suite=suite, session=session, decision=decision):
+                    passed = self.bash("mac-tests", PLAN_RESULT="success", DECISION=decision, SUITE_RESULT=combined,
+                                       GITHUB_EVENT_NAME="merge_group", REUSED_RUN="12")
+                    self.assertEqual(passed, suite == session == accepted)
+
+    def test_session_checks_run_hosted_and_cover_what_the_suite_leaves_out(self):
+        session = job("mac-session")
+        self.assertIn("    needs: [plan]\n    if: needs.plan.outputs.mac == 'run'\n    runs-on: xcode-27\n", session)
+        self.assertIn("run: bash mac/scripts/test-session.sh\n", session)
+        suite, helpers, checks = ((ROOT / f"mac/scripts/{name}.sh").read_text() for name in ("test-ci", "test", "test-session"))
+        self.assertIn("OPERATOR_SKIP_SESSION_CHECKS=1 bash scripts/test.sh\n", suite)
+        self.assertIn("bash scripts/test-native.sh --skip WindowServerTests\n", suite)
+        self.assertIn("    bash scripts/test-session.sh helpers\n", helpers)
+        self.assertIn("--filter WindowServerTests\n", checks)
+        tests = (ROOT / "mac/app/Core/Tests/OperatorPlatformTests/Keyboard/KeyboardPlatformTests.swift").read_text()
+        self.assertIn("@Suite struct WindowServerTests {\n", tests)
+        for name in ("test-clipboard.swift", "test-cursor-insertion.swift"):
+            self.assertIn(name, checks)
+            self.assertNotIn(name, helpers)
 
     def test_verdict_requires_all_three_checks(self):
         self.assertIn("    if: always()\n    needs: [mac-tests, ios-tests, server-checks]\n", job("checks-verdict"))
@@ -555,16 +585,20 @@ class WorkflowTest(unittest.TestCase):
 def runner(name, **context):
     """Evaluates the runs-on expression of one job for a GitHub context, e.g. event_name="push"."""
     expression = re.search(r"(?s)    runs-on: >-\n +\$\{\{(.+?)\}\}\n", job(name))[1]
+    return evaluate(expression, github={"repository": REPO, **context}, vars=context.get("vars", {}))
 
+
+def evaluate(expression, **contexts):
+    """Evaluates a GitHub expression that uses only contexts, literals, ==, &&, || and format()."""
     def value(match):
-        node = {"github": {"repository": REPO, **context}, "vars": context.get("vars", {})}
+        node = contexts
         for key in match[0].split("."):
             node = node.get(key) if isinstance(node, dict) else None
         return repr(node)
 
     parts = re.split(r"('[^']*')", expression)  # The odd parts are string literals.
-    parts[::2] = [re.sub(r"\b(?:github|vars)(?:\.\w+)+", value, part).replace("&&", " and ").replace("||", " or ") for part in parts[::2]]
-    return eval(" ".join("".join(parts).split()), {"__builtins__": {}})
+    parts[::2] = [re.sub(r"\b(?:github|vars|needs)(?:\.[\w-]+)+", value, part).replace("&&", " and ").replace("||", " or ") for part in parts[::2]]
+    return eval(" ".join("".join(parts).split()), {"__builtins__": {}, "format": lambda text, *values: text.format(*values)})
 
 
 class RunnerTest(unittest.TestCase):
@@ -686,9 +720,9 @@ class RunnerTest(unittest.TestCase):
 
     # The scripts of both suites that create temporary files, with the empty files each one needs here.
     helpers = {
-        "mac/scripts/test.sh": ("mac/scripts/test-whisper.sh", "mac/scripts/test-speech-presence.sh", "mac/scripts/test-publish-models.py"),
+        "mac/scripts/test.sh": ("mac/scripts/test-session.sh", "mac/scripts/test-whisper.sh", "mac/scripts/test-speech-presence.sh", "mac/scripts/test-publish-models.py"),
         "mac/scripts/test-native.sh": ("mac/scripts/vm-build-cleanup.sh",),
-        **{f"mac/scripts/{name}.sh": () for name in ("test-whisper", "test-speech-presence", "test-voice-parity", "test-demo-storage", "test-update-watcher")},
+        **{f"mac/scripts/{name}.sh": () for name in ("test-whisper", "test-speech-presence", "test-voice-parity", "test-demo-storage", "test-update-watcher", "test-session")},
         "ios/scripts/test-storage.sh": (), "ios/scripts/test-ci.sh": ()}
 
     def test_a_killed_helper_leaves_files_only_where_the_job_cleans_up(self):

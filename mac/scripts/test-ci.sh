@@ -18,5 +18,6 @@ for resource in operator-native operator-stt mlx.metallib FluidAudio_FluidAudio.
 done
 
 bun run build
-OPERATOR_SKIP_SERVER_CHECKS=1 bash scripts/test.sh
-bash scripts/test-native.sh
+# CI's "Mac session checks" job runs scripts/test-session.sh, which has what these two leave out.
+OPERATOR_SKIP_SERVER_CHECKS=1 OPERATOR_SKIP_SESSION_CHECKS=1 bash scripts/test.sh
+bash scripts/test-native.sh --skip WindowServerTests

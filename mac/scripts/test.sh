@@ -38,14 +38,17 @@ helper_tests() {
   # Model publishing (scripts/publish-models.sh) against a local fake R2; nothing leaves this Mac.
   python3 -B scripts/test-publish-models.py
 
+  # The clipboard and cursor insertion need a logged-in session. CI runs them in a job of their own.
+  if [[ ${OPERATOR_SKIP_SESSION_CHECKS:-} == 1 ]]; then
+    echo "Session checks: skipped (OPERATOR_SKIP_SESSION_CHECKS=1)"
+  else
+    bash scripts/test-session.sh helpers
+  fi
+
   mkdir -p build
   task_clipboard_test=$(mktemp "${OPERATOR_SCRATCH:-$PWD/build}/helper-check.XXXXXX")
   trap 'rm -f "$task_clipboard_test"' EXIT
-  swiftc native/Sources/OperatorNative/PasteClipboard.swift scripts/test-clipboard.swift -o "$task_clipboard_test"
-  "$task_clipboard_test"
   swiftc native/Sources/OperatorNative/PasteCheck.swift scripts/test-paste-check.swift -o "$task_clipboard_test"
-  "$task_clipboard_test"
-  swiftc native/Sources/OperatorNative/ProductIdentity.swift native/Sources/OperatorNative/PasteCheck.swift native/Sources/OperatorNative/CursorInsertion.swift native/Sources/OperatorNative/CursorContext.swift scripts/test-cursor-insertion.swift -o "$task_clipboard_test"
   "$task_clipboard_test"
 
   swiftc native/Sources/OperatorNative/ProductIdentity.swift native/Sources/OperatorNative/PasteCheck.swift native/Sources/OperatorNative/CursorInsertion.swift native/Sources/OperatorNative/CursorContext.swift native/Sources/OperatorNative/FrontmostPID.swift native/Sources/OperatorNative/CorrectionWatcher.swift scripts/test-correction-watcher.swift -o "$task_clipboard_test"

@@ -38,7 +38,7 @@ SIGNING_WORKFLOW = ".github/workflows/apple-signing-inputs.yml"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 # Job names in ci.yml. scripts/ci/test_ci.py keeps them equal.
-SUITE_JOBS = {"mac": "Mac suite", "ios": "iOS suite", "server": "Server suite"}
+SUITE_JOBS = {"mac": ("Mac suite", "Mac session checks"), "ios": ("iOS suite",), "server": ("Server suite",)}
 REQUIRED_JOBS = {"mac": "Mac: build and tests", "ios": "iOS: build and tests", "server": "Server: web checks"}
 GATE_JOBS = ("Plan affected suites", *REQUIRED_JOBS.values(), "Checks verdict", "Required checks")
 SIGNING_JOB = "Apple signing inputs"
@@ -172,7 +172,7 @@ def check_jobs(jobs, suites, run) -> list:
         need(job["run_attempt"] == run["run_attempt"], "the run is a partial rerun")
         by_name[job["name"]] = (job["status"], job["conclusion"])
     expected = {name: PASSED for name in GATE_JOBS}
-    expected.update({SUITE_JOBS[suite]: PASSED if suite in suites else SKIPPED for suite in SUITES})
+    expected.update({job: PASSED if suite in suites else SKIPPED for suite in SUITES for job in SUITE_JOBS[suite]})
     expected[SIGNING_JOB] = SKIPPED
     for name, result in expected.items():
         need(by_name.pop(name, None) == result, f"job {name!r} did not end as planned")

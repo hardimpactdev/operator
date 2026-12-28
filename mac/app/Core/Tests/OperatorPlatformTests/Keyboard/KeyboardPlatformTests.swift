@@ -6,30 +6,34 @@ import Testing
 
 // No event tap, no hot key and no posted event: these run without Accessibility or Input Monitoring.
 
-@Test func paste_is_command_v_down_and_up() throws {
-    let events = try KeySender.events(code: KeyCode.v, flags: .maskCommand, failure: "x")
-    #expect(events.count == 2)
-    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [9, 9])
-    #expect(events.map { $0.type } == [.keyDown, .keyUp])
-    #expect(events.allSatisfy { $0.flags == .maskCommand })
-}
+/// Creating a key event needs the window server; without a login session the call never returns.
+/// scripts/test-ci.sh leaves these to scripts/test-session.sh, by this name.
+@Suite struct WindowServerTests {
+    @Test func paste_is_command_v_down_and_up() throws {
+        let events = try KeySender.events(code: KeyCode.v, flags: .maskCommand, failure: "x")
+        #expect(events.count == 2)
+        #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [9, 9])
+        #expect(events.map { $0.type } == [.keyDown, .keyUp])
+        #expect(events.allSatisfy { $0.flags == .maskCommand })
+    }
 
-@Test func return_has_no_modifier() throws {
-    let events = try KeySender.events(code: KeyCode.returnKey, flags: [], failure: "x")
-    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [36, 36])
-    #expect(events.allSatisfy { $0.flags.isEmpty })
-}
+    @Test func return_has_no_modifier() throws {
+        let events = try KeySender.events(code: KeyCode.returnKey, flags: [], failure: "x")
+        #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [36, 36])
+        #expect(events.allSatisfy { $0.flags.isEmpty })
+    }
 
-@Test func tap_events_become_plain_key_events() throws {
-    let down = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: true))
-    down.flags = CGEventFlags(rawValue: 0x80040)
-    #expect(EventTap.keyEvent(type: .keyDown, event: down)
-        == .keyDown(code: 49, flags: [.option, .rightOption]))
-    let flags = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 54, keyDown: true))
-    flags.flags = CGEventFlags(rawValue: 0x100010)
-    #expect(EventTap.keyEvent(type: .flagsChanged, event: flags)
-        == .flagsChanged(code: 54, flags: ModifierKey.rightCommand.flags))
-    #expect(EventTap.keyEvent(type: .keyUp, event: down) == nil)
+    @Test func tap_events_become_plain_key_events() throws {
+        let down = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: true))
+        down.flags = CGEventFlags(rawValue: 0x80040)
+        #expect(EventTap.keyEvent(type: .keyDown, event: down)
+            == .keyDown(code: 49, flags: [.option, .rightOption]))
+        let flags = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 54, keyDown: true))
+        flags.flags = CGEventFlags(rawValue: 0x100010)
+        #expect(EventTap.keyEvent(type: .flagsChanged, event: flags)
+            == .flagsChanged(code: 54, flags: ModifierKey.rightCommand.flags))
+        #expect(EventTap.keyEvent(type: .keyUp, event: down) == nil)
+    }
 }
 
 @Test func the_fast_start_runs_before_delivery_with_the_same_id() {

@@ -77,6 +77,8 @@ jobs:
       && (github.actor_id == '18613261' || github.actor_id == '331678173')))
       && 'orbit-studio' || 'xcode-27'
       }}
+    # A check that waits for a missing session service would otherwise hold the runner for hours.
+    timeout-minutes: 45
     env:
       OPERATOR_DESIGNKIT_PATH: ${{ github.workspace }}/design-kit
     defaults:
@@ -132,6 +134,25 @@ jobs:
             xcrun simctl delete "$(cat operator-ci/simulator)" 2>/dev/null || true
           fi
           rm -rf operator-ci
+
+  # The checks that need a logged-in session (pasteboard, spell checker, window server). orbit-studio
+  # runs its jobs as a background service without one, so these always run on a GitHub-hosted Mac.
+  mac-session:
+    name: Mac session checks
+    needs: [plan]
+    if: needs.plan.outputs.mac == 'run'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the session checks
+        run: bash mac/scripts/test-session.sh
 
   ios-suite:
     name: iOS suite
@@ -243,7 +264,7 @@ jobs:
   mac-tests:
     name: "Mac: build and tests"
     if: always()
-    needs: [plan, mac-suite]
+    needs: [plan, mac-suite, mac-session]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -253,7 +274,8 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           DECISION: ${{ needs.plan.outputs.mac }}
           REUSED_RUN: ${{ needs.plan.outputs.reused_run }}
-          SUITE_RESULT: ${{ needs.mac-suite.result }}
+          # Both Mac jobs count: one result when they agree, otherwise a text that the script refuses.
+          SUITE_RESULT: ${{ needs.mac-suite.result == needs.mac-session.result && needs.mac-suite.result || format('{0}, session checks {1}', needs.mac-suite.result, needs.mac-session.result) }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
