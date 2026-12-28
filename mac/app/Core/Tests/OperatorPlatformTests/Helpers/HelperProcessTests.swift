@@ -27,7 +27,7 @@ final class Collected<Value: Sendable>: @unchecked Sendable {
 @Suite(.serialized) struct HelperPlatformTests {}
 
 func temporaryFolder(_ name: String) throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("operator-\(name)-\(UUID().uuidString)")
+    let url = FileManager.default.scratchDirectory.appendingPathComponent("operator-\(name)-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
@@ -228,4 +228,12 @@ struct HelperShutdownTests {
         close(native.write); close(speech.read)
     }
 }
+}
+
+extension FileManager {
+    /// The folder for a check's temporary files: $TMPDIR, which `temporaryDirectory` ignores on macOS.
+    /// A self-hosted CI job sets it to a folder that the job deletes (scripts/ci/prepare-runner.sh).
+    var scratchDirectory: URL {
+        ProcessInfo.processInfo.environment["TMPDIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? temporaryDirectory
+    }
 }

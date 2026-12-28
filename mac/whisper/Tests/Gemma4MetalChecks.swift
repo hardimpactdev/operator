@@ -45,7 +45,7 @@ struct Gemma4MetalChecks {
 
     /// A folder with this config.json (and nothing else).
     static func folder(_ config: Any?) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("gemma-check-\(UUID().uuidString)")
+        let url = FileManager.default.scratchDirectory.appendingPathComponent("gemma-check-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         if let text = config as? String {
             try Data(text.utf8).write(to: url.appendingPathComponent("config.json"))

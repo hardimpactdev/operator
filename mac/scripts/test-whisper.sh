@@ -15,11 +15,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mkdir -p build
-work=$(mktemp -d "$PWD/build/whisper-checks.XXXXXX")
+work=$(mktemp -d "${OPERATOR_SCRATCH:-$PWD/build}/whisper-checks.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 gunzip -c whisper/Tests/Fixtures/python-golden.json.gz > "$work/golden.json"
-swiftc -O -swift-version 5 whisper/Sources/OperatorWhisper/Text/*.swift whisper/Sources/OperatorWhisper/SessionAudio.swift whisper/Sources/OperatorWhisper/Server/ServerClient.swift whisper/Sources/OperatorWhisper/Server/ServerTest.swift whisper/Tests/Checks.swift -o "$work/whisper-checks"
+swiftc -O -swift-version 5 whisper/Sources/OperatorWhisper/Text/*.swift whisper/Sources/OperatorWhisper/SessionAudio.swift whisper/Sources/OperatorWhisper/Server/ServerClient.swift whisper/Sources/OperatorWhisper/Server/ServerTest.swift shared/ScratchDirectory.swift whisper/Tests/Checks.swift -o "$work/whisper-checks"
 data=${OPERATOR_DATA:-"$HOME/Library/Application Support/com.nckrtl.operator"}
 model="$data/models/huggingface/hub/models--mlx-community--whisper-large-v3-turbo-asr-fp16/snapshots"
 tokenizer=$(ls -d "$model"/*/ 2>/dev/null | while read -r dir; do [[ -f $dir/tokenizer.json ]] && echo "${dir%/}"; done | head -1 || true)
@@ -58,7 +58,7 @@ swiftc -O whisper/Sources/OperatorWhisper/Model/CoherePositionTable.swift whispe
 # The Metal engine for Cohere Transcribe (no MLX): corrupt model files must throw. With OPERATOR_COHERE_WAV
 # (a synthetic 16 kHz mono 16-bit recording of 5 to 25 s), the cached model and the built kernels, also the
 # engine on the GPU: interruption and candidate scoring. Run that alone on the GPU.
-swiftc -O -swift-version 5 whisper/Sources/CohereMetal/*.swift whisper/Tests/CohereMetalChecks.swift -o "$work/cohere-metal-checks"
+swiftc -O -swift-version 5 whisper/Sources/CohereMetal/*.swift shared/ScratchDirectory.swift whisper/Tests/CohereMetalChecks.swift -o "$work/cohere-metal-checks"
 cohere=$(ls -d "$data/models/huggingface/hub/models--mlx-community--cohere-transcribe-2.0-8bit/snapshots"/*/ 2>/dev/null | head -1 || true)
 if [[ -n ${OPERATOR_COHERE_WAV:-} && -n $cohere && -s src-tauri/binaries/cohere-kernels.metallib ]]; then
   "$work/cohere-metal-checks" "${cohere%/}" src-tauri/binaries/cohere-kernels.metallib "$OPERATOR_COHERE_WAV"
@@ -72,7 +72,7 @@ fi
 # positions. Run that alone on the GPU. The engine reads safetensors with CohereMetal's reader, a module here.
 swiftc -O -swift-version 5 -parse-as-library -module-name CohereMetal -emit-module -emit-module-path "$work/CohereMetal.swiftmodule" \
   -emit-library -static -o "$work/libCohereMetal.a" whisper/Sources/CohereMetal/*.swift
-swiftc -O -swift-version 5 -I "$work" -L "$work" -lCohereMetal whisper/Sources/Gemma4Metal/*.swift whisper/Tests/Gemma4MetalChecks.swift \
+swiftc -O -swift-version 5 -I "$work" -L "$work" -lCohereMetal whisper/Sources/Gemma4Metal/*.swift shared/ScratchDirectory.swift whisper/Tests/Gemma4MetalChecks.swift \
   -o "$work/gemma4-metal-checks"
 gemma=$(ls -d "$data/models/huggingface/hub/models--mlx-community--gemma-4-e4b-it-4bit/snapshots"/*/ 2>/dev/null | head -1 || true)
 if [[ -n $gemma && -s src-tauri/binaries/gemma-kernels.metallib ]]; then

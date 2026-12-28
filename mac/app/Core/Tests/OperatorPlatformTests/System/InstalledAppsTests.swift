@@ -12,7 +12,7 @@ struct InstalledAppsTests {
     }
 
     @Test func scans_the_folders_like_navigation_rs() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "operator-apps-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let root = FileManager.default.scratchDirectory.appending(path: "operator-apps-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         try app(root, "Zed.app", ["CFBundleIdentifier": "dev.zed.Zed", "CFBundleName": "Zed"])
         try app(root, "Utilities/Mail Helper.app", ["CFBundleIdentifier": "com.apple.mail", "CFBundleDisplayName": "Mail"])
@@ -28,7 +28,7 @@ struct InstalledAppsTests {
     }
 
     @Test func finds_safari_in_the_system_cryptex_without_following_symlinks() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "operator-apps-\(UUID().uuidString)")
+        let root = FileManager.default.scratchDirectory.appending(path: "operator-apps-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         // Mirror the actual macOS layout, using the production search roots under a fixture root.
         let roots = InstalledApps.defaultRoots.dropFirst().map { root.appending(path: $0.path) }
@@ -45,7 +45,7 @@ struct InstalledAppsTests {
     }
 
     @Test func the_list_is_kept_for_five_minutes() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "operator-apps-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let root = FileManager.default.scratchDirectory.appending(path: "operator-apps-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         let installed = InstalledApps(roots: [root])
         try app(root, "A.app", ["CFBundleIdentifier": "com.example.a", "CFBundleName": "A"])

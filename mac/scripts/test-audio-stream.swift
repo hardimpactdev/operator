@@ -5,7 +5,7 @@ import Darwin
 // the frames it streams, release, replay and the session limit, and that its 16-bit samples
 // equal what AVAudioFile wrote into the former WAV recordings.
 // Run: swiftc native/Sources/OperatorNative/AudioStream.swift native/Sources/OperatorNative/SpeechGate.swift \
-//        native/Sources/OperatorNative/Microphone.swift scripts/test-audio-stream.swift -o /tmp/t && /tmp/t
+//        native/Sources/OperatorNative/Microphone.swift shared/ScratchDirectory.swift scripts/test-audio-stream.swift -o /tmp/t && /tmp/t
 nonisolated(unsafe) var failures = 0
 func check(_ ok: Bool, _ message: @autoclosure () -> String) {
     if !ok { failures += 1; print("FAIL: \(message())") }
@@ -100,7 +100,7 @@ enum AudioStreamTests {
         floats += [1.0, -1.0, 1.5, -1.5, 0.5 / 32768, 1.5 / 32768, 2.5 / 32768, -0.5 / 32768, -2.5 / 32768, .nan]
         var rng = SystemRandomNumberGenerator()
         for _ in 0..<50000 { floats.append(Float.random(in: -1.2...1.2, using: &rng)) }
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("operator-audio-stream-\(getpid()).wav")
+        let url = FileManager.default.scratchDirectory.appendingPathComponent("operator-audio-stream-\(getpid()).wav")
         defer { try? FileManager.default.removeItem(at: url) }
         do {
             let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!

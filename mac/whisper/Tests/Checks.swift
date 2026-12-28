@@ -1253,7 +1253,7 @@ struct Checks {
     }
 
     static func qwenTokenizerTests(_ worker: URL, _ dirs: [(String, URL)]) throws {
-        let sparse = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sparse = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: sparse, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sparse) }
         let json = #"{"model":{"vocab":{"a":0,"b":2},"merges":[]},"added_tokens":[{"id":2,"content":"c"},{"id":1000000000,"content":"d"}]}"#
@@ -1296,7 +1296,7 @@ struct Checks {
     /// code points, because `String`'s `==` calls such pairs equal.
     static func gemmaTokenizerTests(_ dirs: [(String, URL)]) throws {
         func write(_ json: String) throws -> URL {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let dir = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(json.utf8).write(to: dir.appendingPathComponent("tokenizer.json"))
             return dir

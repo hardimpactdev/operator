@@ -16,7 +16,7 @@ private func check(_ condition: @autoclosure () throws -> Bool, _ message: Strin
 }
 
 private func makeTempDir() throws -> URL {
-    let dir = FileManager.default.temporaryDirectory
+    let dir = FileManager.default.scratchDirectory
         .appendingPathComponent("operator-updater-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir

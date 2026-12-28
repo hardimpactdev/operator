@@ -16,8 +16,8 @@ xcodegen generate
 
 mkdir -p build
 derived=${OPERATOR_IOS_DERIVED_DATA:-$PWD/build/ios-ci-dd}
-ready=$(mktemp "$PWD/build/fixture-port.XXXXXX")
-log=$(mktemp "$PWD/build/test-log.XXXXXX")
+ready=$(mktemp "${OPERATOR_SCRATCH:-$PWD/build}/fixture-port.XXXXXX")
+log=$(mktemp "${OPERATOR_SCRATCH:-$PWD/build}/test-log.XXXXXX")
 fixture_pid=
 created=
 cleanup() {

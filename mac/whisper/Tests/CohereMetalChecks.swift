@@ -30,7 +30,7 @@ struct CohereMetalChecks {
         withUnsafeBytes(of: (length ?? UInt64(header.utf8.count)).littleEndian) { bytes.append(contentsOf: $0) }
         bytes.append(Data(header.utf8))
         bytes.append(Data(count: data))
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("safetensors-\(UUID().uuidString)")
+        let url = FileManager.default.scratchDirectory.appendingPathComponent("safetensors-\(UUID().uuidString)")
         try bytes.write(to: url)
         return url
     }
@@ -64,7 +64,7 @@ struct CohereMetalChecks {
         try rejects("[1, 2, 3]", "a header that is not an object")
 
         // A truncated file.
-        let short = FileManager.default.temporaryDirectory.appendingPathComponent("safetensors-\(UUID().uuidString)")
+        let short = FileManager.default.scratchDirectory.appendingPathComponent("safetensors-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: short) }
         for count in [0, 3, 8] {
             try Data(count: count).write(to: short)

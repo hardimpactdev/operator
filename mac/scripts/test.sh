@@ -39,7 +39,7 @@ helper_tests() {
   python3 -B scripts/test-publish-models.py
 
   mkdir -p build
-  task_clipboard_test=$(mktemp "$PWD/build/helper-check.XXXXXX")
+  task_clipboard_test=$(mktemp "${OPERATOR_SCRATCH:-$PWD/build}/helper-check.XXXXXX")
   trap 'rm -f "$task_clipboard_test"' EXIT
   swiftc native/Sources/OperatorNative/PasteClipboard.swift scripts/test-clipboard.swift -o "$task_clipboard_test"
   "$task_clipboard_test"
@@ -68,7 +68,7 @@ helper_tests() {
   swiftc native/Sources/OperatorNative/AppControlLabels.swift scripts/test-app-control-labels.swift -o "$task_clipboard_test"
   "$task_clipboard_test"
 
-  swiftc native/Sources/OperatorNative/AudioStream.swift native/Sources/OperatorNative/SpeechGate.swift native/Sources/OperatorNative/Microphone.swift scripts/test-audio-stream.swift -o "$task_clipboard_test"
+  swiftc native/Sources/OperatorNative/AudioStream.swift native/Sources/OperatorNative/SpeechGate.swift native/Sources/OperatorNative/Microphone.swift shared/ScratchDirectory.swift scripts/test-audio-stream.swift -o "$task_clipboard_test"
   "$task_clipboard_test" 2>/dev/null
 }
 

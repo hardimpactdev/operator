@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 struct DictionarySuggestionTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
     private let editor = AppRef(id: "test.editor", name: "Editor")
     private var state: DictionaryState {
         var value = DictionaryState(words: "Hauzer\nVite", apps: DictionaryApps(

@@ -119,7 +119,7 @@ struct LearnFromCorrectionsTests {
     }
 
     @Test func the_archive_keeps_the_edit_and_refuses_a_deleted_run() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = FileManager.default.scratchDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let history = TranscriptHistory(store: StateStore(folder: folder), runs: [])
         let archive = try #require(history.archive)

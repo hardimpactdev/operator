@@ -14,7 +14,7 @@ func controlFreePort() async throws -> UInt16 {
 
 @Suite struct LocalAPITests {
     func folder() -> URL {
-        FileManager.default.temporaryDirectory.appending(path: "operator-localapi-\(UUID().uuidString)", directoryHint: .isDirectory)
+        FileManager.default.scratchDirectory.appending(path: "operator-localapi-\(UUID().uuidString)", directoryHint: .isDirectory)
     }
 
     @Test func shutdownClosesTheListenerWithoutTurningOffTheSavedSwitch() async throws {

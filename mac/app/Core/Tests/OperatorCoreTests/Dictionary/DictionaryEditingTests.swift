@@ -129,7 +129,7 @@ struct AppChoicesTests {
 struct DictionaryExportTests {
     @Test("export never overwrites: Operator Dictionary.json, then  2,  3")
     func neverOverwrites() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "operator-export-\(UUID().uuidString)")
+        let folder = FileManager.default.scratchDirectory.appending(path: "operator-export-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let first = try DictionaryExport.write("a", to: folder)
         let second = try DictionaryExport.write("b", to: folder)

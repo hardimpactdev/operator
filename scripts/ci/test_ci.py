@@ -629,11 +629,15 @@ class RunnerTest(unittest.TestCase):
         root = self.scratch({"xcrun": 'echo "$*" >> "$LOG"'})
         (root / "operator-ci/tmp").mkdir(parents=True)
         (root / "operator-ci/simulator").write_text("CREATED\n")
-        cleanup = textwrap.dedent(steps["ios-suite"][-1].split("run: |\n", 1)[1])
         for _ in range(2):  # The second time there is nothing left to clean up.
-            self.assertEqual(self.run_script(root, "-e", "-c", cleanup)[0], 0)
+            self.assertEqual(self.clean_up(root)[0], 0)
         self.assertFalse((root / "operator-ci").exists())
         self.assertEqual((root / "log").read_text().splitlines(), ["simctl shutdown CREATED", "simctl delete CREATED"])
+
+    def clean_up(self, root):
+        """Runs the last step of the suites with `root` as the runner's temporary folder."""
+        step = job("ios-suite").split("\n      - name: ")[-1]
+        return self.run_script(root, "-e", "-c", textwrap.dedent(step.split("run: |\n", 1)[1]))
 
     def scratch(self, tools):
         root = Path(tempfile.mkdtemp(prefix="operator-ci-test."))
@@ -672,12 +676,75 @@ class RunnerTest(unittest.TestCase):
     def test_prepare_isolates_a_self_hosted_runner(self):
         root, _, _, env = self.prepare("self-hosted", True)
         self.assertFalse((root / "operator-ci/old").exists())
-        self.assertTrue(Path(env.pop("TMPDIR")).is_dir())
+        self.assertTrue(Path(env["TMPDIR"]).is_dir())
+        self.assertEqual(env.pop("TMPDIR"), env["OPERATOR_SCRATCH"])
         del env["DEVELOPER_DIR"]
         scripts = "".join((ROOT / path).read_text() for path in ("mac/scripts/test.sh", "mac/scripts/test-native.sh", "ios/scripts/test-ci.sh"))
         for name, path in env.items():
             self.assertTrue(path.startswith(f"{root}/operator-ci/"), path)
             self.assertIn(f"${{{name}:-", scripts)
+
+    # The scripts of both suites that create temporary files, with the empty files each one needs here.
+    helpers = {
+        "mac/scripts/test.sh": ("mac/scripts/test-whisper.sh", "mac/scripts/test-speech-presence.sh", "mac/scripts/test-publish-models.py"),
+        "mac/scripts/test-native.sh": ("mac/scripts/vm-build-cleanup.sh",),
+        **{f"mac/scripts/{name}.sh": () for name in ("test-whisper", "test-speech-presence", "test-voice-parity", "test-demo-storage", "test-update-watcher")},
+        "ios/scripts/test-storage.sh": (), "ios/scripts/test-ci.sh": ()}
+
+    def test_a_killed_helper_leaves_files_only_where_the_job_cleans_up(self):
+        for path, needed in self.helpers.items():
+            if path == "ios/scripts/test-ci.sh":
+                continue
+            for isolated in (True, False):
+                if not isolated and path.startswith("ios/"):
+                    continue  # Its default is /tmp.
+                with self.subTest(path, isolated=isolated):
+                    # The first compiler run kills the script, so its trap cannot clean up.
+                    root = self.scratch({"swiftc": "kill -9 $PPID", "gunzip": "echo {}"})
+                    for name in needed:
+                        (root / name).parent.mkdir(parents=True, exist_ok=True)
+                        (root / name).touch()
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(ROOT / path, root / path)
+                    work = root / "operator-ci/tmp"
+                    work.mkdir(parents=True)
+                    env = {"OPERATOR_SCRATCH": str(work), "TMPDIR": str(work)} if isolated else {}
+                    code, out = self.run_script(root, path, *["helpers"] * path.endswith("/test.sh"), **env)
+                    self.assertEqual(code, -9, out)
+                    build = root / "mac/build"
+                    left = list(build.iterdir()) if build.exists() else []
+                    self.assertEqual((len(list(work.iterdir())), len(left)), (1, 0) if isolated else (0, 1))
+                    self.assertEqual(self.clean_up(root)[0], 0)
+                    self.assertFalse((root / "operator-ci").exists())
+
+    def test_a_killed_ios_suite_leaves_files_only_where_the_job_cleans_up(self):
+        code, out, log, _ = self.ios("self-hosted", kill=True)
+        self.assertEqual((code, log[-1]), (-9, "build id=CREATED port="), out)
+        root = self.root
+        self.assertEqual(len(list((root / "operator-ci/tmp").iterdir())), 2)
+        self.assertEqual(self.clean_up(root)[0], 0)
+        self.assertFalse((root / "operator-ci").exists())
+        self.assertEqual((root / "log").read_text().splitlines()[-2:], ["simctl shutdown CREATED", "simctl delete CREATED"])
+
+    def test_no_check_names_its_own_temporary_folder(self):
+        # Every shell script that the suites start, from the two entry points.
+        found, queue = set(), ["mac/scripts/test-ci.sh", "ios/scripts/test-ci.sh"]
+        while queue:
+            path = queue.pop()
+            if path not in found:
+                found.add(path)
+                text = (ROOT / path).read_text()
+                queue += [f"{path.split('/')[0]}/{name}" for name in re.findall(r"(?m)^\s*(?:\w+=\S+ )*(?:bash|source) (scripts/[\w-]+\.sh)", text)]
+        creating = {path for path in found if "mktemp" in (ROOT / path).read_text()}
+        self.assertEqual(creating, set(self.helpers))
+        for path in creating:
+            for line in re.findall(r".*mktemp.*", (ROOT / path).read_text()):
+                self.assertIn('"${OPERATOR_SCRATCH:-', line, path)
+        # On macOS these ignore TMPDIR; scratchDirectory does not.
+        checks = [*(ROOT / "mac/app/Core/Tests").rglob("*.swift"), *(ROOT / "mac/whisper/Tests").glob("*.swift"),
+                  ROOT / "mac/scripts/test-audio-stream.swift", ROOT / "mac/scripts/test-update-watcher.swift"]
+        for path in checks:
+            self.assertNotRegex(path.read_text(), r"\.temporaryDirectory|NSTemporaryDirectory", path)
 
     simulators = {"devices": {
         "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{"name": "iPad Pro", "udid": "IPAD"}, {"name": "iPhone 18 Pro", "udid": "PRO"},
@@ -688,12 +755,14 @@ class RunnerTest(unittest.TestCase):
         "com.apple.CoreSimulator.SimRuntime.watchOS-28-0": [{"name": "Apple Watch", "udid": "WATCH"}]}}
     started = "Test Case '-[DictationTests.A testB]' started."
 
-    def ios(self, environment, *attempts, simulators=None):
-        """Runs ios/scripts/test-ci.sh with stubbed Xcode tools. `attempts` are the outputs of failing test runs."""
+    def ios(self, environment, *attempts, simulators=None, kill=False):
+        """Runs ios/scripts/test-ci.sh with stubbed Xcode tools. `attempts` are the outputs of failing test runs.
+        `kill` ends the script during the first build."""
         root = self.scratch({
             "xcodegen": "", "xcrun": 'echo "$*" >> "$LOG"\ncase "$2" in list) cat simulators.json;; create) echo CREATED;; esac',
             "xcodebuild": 'for last; do case "$last" in build|build-for-testing|test|test-without-building) action=$last;; esac; done\n'
                           'echo "$action $4 port=${TEST_RUNNER_OPERATOR_FIXTURE_PORT:-}" >> "$LOG"\n'
+                          '[[ ! -e kill ]] || kill -9 $PPID\n'
                           '[[ $action == test-without-building ]] || exit 0\n'
                           'for failure in failure-*; do [[ -e $failure ]] || exit 0; cat "$failure"; rm "$failure"; exit 65; done'})
         scripts = root / "ios/scripts"
@@ -705,9 +774,17 @@ class RunnerTest(unittest.TestCase):
         (root / "ios/simulators.json").write_text(json.dumps(self.simulators if simulators is None else simulators))
         for number, output in enumerate(attempts):
             (root / f"ios/failure-{number}").write_text(output + "\n")
-        code, out = self.run_script(root, "ios/scripts/test-ci.sh", RUNNER_ENVIRONMENT=environment, OPERATOR_CI_SIMULATOR=f"{root}/simulator")
+        if kill:
+            (root / "ios/kill").touch()
+        work = root / "operator-ci"
+        (work / "tmp").mkdir(parents=True)
+        env = {"OPERATOR_SCRATCH": f"{work}/tmp"} if environment == "self-hosted" else {}
+        code, out = self.run_script(root, "ios/scripts/test-ci.sh", RUNNER_ENVIRONMENT=environment, OPERATOR_CI_SIMULATOR=f"{work}/simulator", **env)
+        self.root = root
         self.assertEqual(list((root / "ios/build").iterdir()), [], "temporary files are left")
-        created = (root / "simulator").read_text().strip() if (root / "simulator").exists() else None
+        if not kill:
+            self.assertEqual(list((work / "tmp").iterdir()), [], "temporary files are left")
+        created = (work / "simulator").read_text().strip() if (work / "simulator").exists() else None
         return code, out, (root / "log").read_text().splitlines(), created
 
     def test_ios_uses_and_keeps_an_installed_simulator_on_a_hosted_runner(self):
